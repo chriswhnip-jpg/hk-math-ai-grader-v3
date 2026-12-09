@@ -1620,7 +1620,9 @@ function renderStudentsTable() {
             <button type="button" class="btn-xs" data-stu-act="toggle" data-sid="${escapeHtml(s.id)}">${s.active ? '停用' : '啟用'}</button>
             <button type="button" class="btn-xs is-danger" data-stu-act="delete" data-sid="${escapeHtml(s.id)}" data-sname="${escapeHtml(s.studentName)}">刪除</button>
           </div>`
-        : `<span style="font-size:11.5px; color:var(--ink-muted);">其他老師建立（僅供檢視）</span>`;
+        : `<div class="action-cell">
+            <button type="button" class="btn-xs" data-stu-act="reset" data-sid="${escapeHtml(s.id)}" data-sname="${escapeHtml(s.studentName)}">重設密碼</button>
+          </div>`;
 
       return `
         <tr>
