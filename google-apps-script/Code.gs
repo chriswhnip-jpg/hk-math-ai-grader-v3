@@ -1,20 +1,10 @@
 /**
- * 數理閱卷室 · 學校 Google Drive / Google Sheets 統計紀錄與學生帳戶備份腳本
+ * 數理閱卷室 · 學校 Google Drive / Google Sheets 統計紀錄與帳戶備份腳本 (v3)
  *
- * 使用步驟（只需設定一次，約 2 分鐘）：
- * 1. 喺學校 Google Drive 建立一個新的 Google 試算表（例如命名為「中學數學AI改卷統計紀錄」）。
- * 2. 點選頂部選單：擴充功能 > Apps Script。
- * 3. 將原本的程式碼全選刪除，貼上本檔案全部內容，然後按 Ctrl+S 儲存。
- * 4. （可選）修改下方 SECRET_TOKEN 為你自己設定的密碼（須與 Render / 系統設定一致）。
- * 5. 點選右上角「部署」>「新增部署作業」：
- *    - 類型：網頁應用程式（Web app）
- *    - 執行身分：我（你的學校 Google 帳戶）
- *    - 誰可以存取：所有人
- * 6. 複製「網頁應用程式網址」（https://script.google.com/macros/s/.../exec），
- *    貼上到 Render 環境變數 GDRIVE_WEBHOOK_URL 或系統「⚙ 系統設定 > 學校 Google Drive 同步」即完成！
- *
- * （註：本腳本自動維護 3 張工作表：「作答明細」、「全班錯題統計」、「學生帳戶備份」；
- *  Render 免費版重啟時會自動從「學生帳戶備份」及「作答明細」還原資料，確保帳戶與紀錄永不流失！）
+ * 支援：
+ * - 作答明細（含三級掌握程度：完全正確／部分正確／需要跟進）
+ * - 全班錯題統計（自動公式彙總）
+ * - 帳戶備份（含管理員、老師、學生及建立者欄位 createdBy）
  */
 
 const SECRET_TOKEN = '';
@@ -42,7 +32,8 @@ const RECORD_HEADERS = [
   '下步重點',
   '題目摘要',
   '手寫圖連結',
-  '登入帳號'
+  '登入帳號',
+  '掌握程度'
 ];
 
 const USER_HEADERS = [
@@ -54,7 +45,8 @@ const USER_HEADERS = [
   '姓名',
   '密碼雜湊',
   '狀態',
-  '建立時間'
+  '建立時間',
+  '建立者'
 ];
 
 function ensureSheets() {
@@ -97,48 +89,26 @@ function ensureSheets() {
 function setupSummarySheet(sheet) {
   sheet.clear();
   sheet.getRange('A1').setValue('中學數學（必修部分）全班改卷與錯題統計總覽').setFontSize(14).setFontWeight('bold');
-  sheet.getRange('A3:B7').setValues([
+  sheet.getRange('A3:B8').setValues([
     ['總提交作答次數', `=COUNTA('${SHEET_RECORDS}'!A2:A)`],
     ['全班平均得分率 (%)', `=IFERROR(ROUND(AVERAGE('${SHEET_RECORDS}'!L2:L), 1), 0)`],
-    ['80% 或以上過關次數', `=COUNTIF('${SHEET_RECORDS}'!L2:L, ">=80")`],
-    ['AI 批改次數', `=COUNTIF('${SHEET_RECORDS}'!I2:I, "*AI*")`],
-    ['學生自對計分次數', `=COUNTIF('${SHEET_RECORDS}'!I2:I, "*自對*")`]
+    ['完全正確（滿分）次數', `=COUNTIF('${SHEET_RECORDS}'!L2:L, "=100")`],
+    ['部分正確（50%–99%）次數', `=COUNTIFS('${SHEET_RECORDS}'!L2:L, ">=50", '${SHEET_RECORDS}'!L2:L, "<100")`],
+    ['需要跟進（<50%）次數', `=COUNTIF('${SHEET_RECORDS}'!L2:L, "<50")`],
+    ['AI 批改次數', `=COUNTIF('${SHEET_RECORDS}'!I2:I, "*AI*")`]
   ]);
-  sheet.getRange('A3:A7').setFontWeight('bold').setBackground('#f1eee7');
+  sheet.getRange('A3:A8').setFontWeight('bold').setBackground('#f1eee7');
 
-  sheet.getRange('A9').setValue('各課題得分表現（自動彙總）').setFontSize(12).setFontWeight('bold');
-  sheet.getRange('A10').setFormula(
+  sheet.getRange('A10').setValue('各課題得分表現（自動彙總）').setFontSize(12).setFontWeight('bold');
+  sheet.getRange('A11').setFormula(
     `=IFERROR(QUERY('${SHEET_RECORDS}'!A2:L, "select F, count(A), round(avg(L),1), sum(J), sum(K) where F is not null group by F order by avg(L) asc label F '課題', count(A) '作答次數', round(avg(L),1) '平均得分率(%)', sum(J) '總得分', sum(K) '總滿分'", 0), "暫無資料")`
   );
 
-  sheet.getRange('A24').setValue('各班別得分表現（自動彙總）').setFontSize(12).setFontWeight('bold');
-  sheet.getRange('A25').setFormula(
+  sheet.getRange('A25').setValue('各班別得分表現（自動彙總）').setFontSize(12).setFontWeight('bold');
+  sheet.getRange('A26').setFormula(
     `=IFERROR(QUERY('${SHEET_RECORDS}'!A2:L, "select C, count(A), round(avg(L),1) where C is not null group by C order by C asc label C '班別', count(A) '作答次數', round(avg(L),1) '平均得分率(%)'", 0), "暫無資料")`
   );
   sheet.autoResizeColumns(1, 6);
-}
-
-function saveImagesToDrive(record) {
-  if (!ARCHIVE_FOLDER_ID || !Array.isArray(record.images) || record.images.length === 0) {
-    return '';
-  }
-  try {
-    const folder = DriveApp.getFolderById(ARCHIVE_FOLDER_ID);
-    const links = [];
-    record.images.slice(0, 3).forEach((dataUrl, idx) => {
-      const m = String(dataUrl).match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
-      if (!m) return;
-      const bytes = Utilities.base64Decode(m[2]);
-      const ext = m[1].includes('png') ? 'png' : 'jpg';
-      const safeName = `${record.className || '未填班別'}_${record.studentNo || '00'}_${record.studentName || '匿名'}_${record.id}_${idx + 1}.${ext}`;
-      const blob = Utilities.newBlob(bytes, m[1], safeName);
-      const file = folder.createFile(blob);
-      links.push(file.getUrl());
-    });
-    return links.join('\n');
-  } catch (err) {
-    return `圖片存檔略過：${err.message}`;
-  }
 }
 
 function jsonOut(obj) {
@@ -147,7 +117,7 @@ function jsonOut(obj) {
 }
 
 function doGet() {
-  return jsonOut({ ok: true, service: 'HK Secondary Math AI Grader - School Google Drive Sync v2' });
+  return jsonOut({ ok: true, service: 'HK Secondary Math AI Grader - School Google Drive Sync v3' });
 }
 
 function doPost(e) {
@@ -171,7 +141,6 @@ function doPost(e) {
       });
     }
 
-    // Backup student/teacher accounts to School Google Drive
     if (payload.action === 'save_users') {
       const users = Array.isArray(payload.users) ? payload.users : [];
       userSheet.clear();
@@ -192,19 +161,20 @@ function doPost(e) {
           String(u.studentName || ''),
           String(u.passwordHash || ''),
           u.active === false ? 'disabled' : 'active',
-          String(u.createdAt || '')
+          String(u.createdAt || ''),
+          String(u.createdBy || '')
         ]);
         userSheet.getRange(2, 1, rows.length, USER_HEADERS.length).setValues(rows);
       }
       return jsonOut({ ok: true, savedUsers: users.length, spreadsheetName: ss.getName() });
     }
 
-    // Restore accounts & recent records on Render cold start
     if (payload.action === 'load_state') {
       const users = [];
       const uLast = userSheet.getLastRow();
       if (uLast > 1) {
-        const vals = userSheet.getRange(2, 1, uLast - 1, USER_HEADERS.length).getValues();
+        const uCols = Math.min(userSheet.getLastColumn(), USER_HEADERS.length);
+        const vals = userSheet.getRange(2, 1, uLast - 1, uCols).getValues();
         vals.forEach(r => {
           if (!r[2]) return;
           users.push({
@@ -216,7 +186,8 @@ function doPost(e) {
             studentName: String(r[5] || ''),
             passwordHash: String(r[6] || ''),
             active: String(r[7] || 'active') !== 'disabled',
-            createdAt: String(r[8] || '')
+            createdAt: String(r[8] || ''),
+            createdBy: uCols >= 10 ? String(r[9] || '') : ''
           });
         });
       }
@@ -230,6 +201,7 @@ function doPost(e) {
         for (let i = vals.length - 1; i >= 0; i--) {
           const r = vals[i];
           if (!r[0]) continue;
+          const pct = Number(r[11] || 0);
           records.push({
             id: String(r[0]),
             createdAt: r[1] instanceof Date ? r[1].toISOString() : String(r[1] || ''),
@@ -242,12 +214,13 @@ function doPost(e) {
             gradingMethod: String(r[8] || 'AI 改卷'),
             scoreEarned: Number(r[9] || 0),
             maxMarks: Number(r[10] || 5),
-            percentage: Number(r[11] || 0),
+            percentage: pct,
             errorTags: String(r[12] || '').split('、').filter(Boolean),
             errorDiagnosis: String(r[13] || ''),
             nextPracticeFocus: String(r[14] || ''),
             questionSnippet: String(r[15] || ''),
             username: maxCols >= 18 ? String(r[17] || '') : '',
+            masteryLabel: maxCols >= 19 && r[18] ? String(r[18]) : (pct >= 100 ? '完全正確' : pct >= 50 ? '部分正確' : '需要跟進'),
             syncedToDrive: true
           });
         }
@@ -256,7 +229,6 @@ function doPost(e) {
       return jsonOut({ ok: true, users, records, spreadsheetName: ss.getName() });
     }
 
-    // Default: Append grading records
     const incoming = Array.isArray(payload.records)
       ? payload.records
       : (payload.record ? [payload.record] : []);
@@ -269,9 +241,7 @@ function doPost(e) {
     const existingIds = new Set();
     if (lastRow > 1) {
       const idValues = recSheet.getRange(2, 1, lastRow - 1, 1).getValues();
-      idValues.forEach(r => {
-        if (r[0]) existingIds.add(String(r[0]));
-      });
+      idValues.forEach(r => { if (r[0]) existingIds.add(String(r[0])); });
     }
 
     let appended = 0;
@@ -281,7 +251,8 @@ function doPost(e) {
       if (existingIds.has(recId)) continue;
       existingIds.add(recId);
 
-      const imgLinks = saveImagesToDrive(rec);
+      const pct = Number(rec.percentage ?? 0);
+      const mastery = rec.masteryLabel || (pct >= 100 ? '完全正確' : pct >= 50 ? '部分正確' : '需要跟進');
       rowsToAdd.push([
         recId,
         rec.createdAt || new Date().toISOString(),
@@ -294,23 +265,24 @@ function doPost(e) {
         rec.gradingMethod || 'AI 改卷',
         Number(rec.scoreEarned ?? 0),
         Number(rec.maxMarks ?? 5),
-        Number(rec.percentage ?? 0),
+        pct,
         Array.isArray(rec.errorTags) ? rec.errorTags.join('、') : String(rec.errorTags || ''),
         rec.errorDiagnosis || '',
         rec.nextPracticeFocus || '',
         String(rec.questionSnippet || '').slice(0, 180),
-        imgLinks,
-        rec.username || ''
+        '',
+        rec.username || '',
+        mastery
       ]);
       appended++;
     }
 
     if (rowsToAdd.length > 0) {
-      const cols = Math.min(RECORD_HEADERS.length, Math.max(recSheet.getLastColumn(), RECORD_HEADERS.length));
       if (recSheet.getLastColumn() < RECORD_HEADERS.length) {
-        recSheet.getRange(1, 18).setValue('登入帳號').setFontWeight('bold').setBackground('#1e40af').setFontColor('#ffffff');
+        recSheet.getRange(1, 18, 1, 2).setValues([['登入帳號', '掌握程度']])
+          .setFontWeight('bold').setBackground('#1e40af').setFontColor('#ffffff');
       }
-      recSheet.getRange(recSheet.getLastRow() + 1, 1, rowsToAdd.length, cols)
+      recSheet.getRange(recSheet.getLastRow() + 1, 1, rowsToAdd.length, RECORD_HEADERS.length)
         .setValues(rowsToAdd);
     }
 

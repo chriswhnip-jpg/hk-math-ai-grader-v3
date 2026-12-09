@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>數理閱卷室 · 中學數學（必修部分）AI 改卷與類題練習工具</title>
-  <meta name="description" content="專為香港中學數學必修部分（初中至 HKDSE）而設的通用 AI 數學改卷與類題生成工具。支援教師與學生分權登入、學生帳戶批量管理、AI 手寫批改、自對 Marking Scheme、匯出 PDF 錯題本及學校 Google Drive 同步。" />
+  <meta name="description" content="專為香港中學數學必修部分（初中至 HKDSE）而設的 AI 數學改卷與類題練習工具。支援管理員／教師／學生三級權限、單題與批量 PDF／多相片批改、三級錯題分類及即時跟進類題。" />
   <meta name="theme-color" content="#17202a" />
   <link rel="manifest" href="/manifest.webmanifest" />
   <link rel="icon" type="image/svg+xml" href="/icon.svg" />
@@ -35,8 +35,8 @@
         <button id="login-tab-student" type="button" class="seg-btn is-active" role="tab" aria-selected="true">
           學生登入
         </button>
-        <button id="login-tab-teacher" type="button" class="seg-btn" role="tab" aria-selected="false">
-          教師登入
+        <button id="login-tab-staff" type="button" class="seg-btn" role="tab" aria-selected="false">
+          教師／管理員登入
         </button>
       </div>
 
@@ -59,7 +59,7 @@
       </form>
 
       <div id="login-hint-box" class="login-hint-box">
-        如忘記密碼或未有學生帳號，請聯絡數學科老師重設或開立帳戶。
+        學生帳戶僅由數學科老師開立；如忘記密碼或未有帳號，請聯絡任教老師。
       </div>
     </div>
   </section>
@@ -77,21 +77,28 @@
         </div>
 
         <div class="header-actions">
-          <!-- Teacher-only Controls -->
-          <button id="btn-open-students" type="button" class="icon-btn" data-teacher-only hidden>
+          <!-- Admin-only Controls -->
+          <button id="btn-open-teachers" type="button" class="icon-btn" data-admin-only hidden>
+            <span>教師帳戶</span>
+          </button>
+
+          <!-- Staff (Admin + Teacher) Controls -->
+          <button id="btn-open-students" type="button" class="icon-btn" data-staff-only hidden>
             <span>學生帳戶</span>
           </button>
-          <button id="btn-open-analytics" type="button" class="icon-btn" data-teacher-only hidden>
-            <span>全班統計</span>
+          <button id="btn-open-analytics" type="button" class="icon-btn" data-staff-only hidden>
+            <span>學生統計</span>
           </button>
-          <button id="btn-open-settings" type="button" class="status-pill" data-teacher-only hidden title="設定 AI 改卷引擎及學校 Google Drive 同步">
+
+          <!-- Admin-only System Settings -->
+          <button id="btn-open-settings" type="button" class="status-pill" data-admin-only hidden title="管理員系統設定：AI 引擎與學校 Google Drive 同步">
             <span class="status-dot" aria-hidden="true"></span>
             <span id="ai-status-text">⚙ 系統設定</span>
           </button>
 
           <!-- Shared Controls -->
           <button id="btn-open-history" type="button" class="icon-btn">
-            <span>我的錯題本</span>
+            <span>錯題本</span>
             <span id="history-count" class="count-badge">0</span>
           </button>
           <button id="btn-open-password" type="button" class="icon-btn">
@@ -114,8 +121,8 @@
         </div>
 
         <div style="display: flex; align-items: center; gap: 10px;">
-          <span id="student-ai-status" class="drive-sync-pill" hidden></span>
-          <button id="drive-bar-status" type="button" class="btn-ghost-sm drive-sync-pill" data-teacher-only hidden title="點擊直接開啟學校 Google Drive 同步設定">
+          <span id="nonadmin-ai-status" class="drive-sync-pill" hidden></span>
+          <button id="drive-bar-status" type="button" class="btn-ghost-sm drive-sync-pill" data-admin-only hidden title="點擊直接開啟學校 Google Drive 同步設定">
             <span>學校 Google Drive：未連結 · 點此設定</span>
           </button>
         </div>
@@ -127,142 +134,58 @@
       <div class="chain-inner">
         <span class="chain-label">練習鏈進度</span>
         <div id="chain-nodes" class="chain-nodes"></div>
-        <button id="btn-reset-chain" type="button" class="chain-reset-btn">開始新題</button>
+        <button id="btn-reset-chain" type="button" class="chain-reset-btn">開始新批改</button>
       </div>
     </section>
 
     <main class="workspace">
-      <!-- LEFT PANE: QUESTION & STUDENT ANSWER -->
-      <section class="pane" aria-label="題目與學生作答">
+      <!-- LEFT PANE: STREAMLINED GRADING WORKSPACE (STEP 1 REMOVED) -->
+      <section class="pane" aria-label="核對與評分方式">
         <article class="card">
           <div class="card-header">
             <div>
-              <h2 class="card-title">第一步：選擇或輸入數學題目</h2>
-              <p class="card-subtitle">支援初中 S1–S3 及高中 HKDSE 必修部分任何課題</p>
+              <h2 class="card-title">核對與評分方式</h2>
+              <p class="card-subtitle">直接上傳「題目＋作答」相片或 PDF，由 AI 判斷分數（如題目寫明分數則依題目評分）；每次批改後自動清除相片</p>
             </div>
           </div>
 
-          <div id="mode-switch" class="segmented" role="tablist" aria-label="題目來源模式">
-            <button id="tab-bank" type="button" class="seg-btn is-active" role="tab" aria-selected="true">
-              必修課題庫
-            </button>
-            <button id="tab-custom" type="button" class="seg-btn" role="tab" aria-selected="false">
-              自訂／影相任意題
-            </button>
-          </div>
-
-          <!-- Mode A: Curriculum Sample Bank -->
-          <div id="panel-bank">
-            <div class="filter-row">
-              <div>
-                <label for="filter-level" class="field-label">年級程度</label>
-                <select id="filter-level" class="select">
-                  <option value="all">全部中學必修（S1–S6）</option>
-                  <option value="junior">初中（中一至中三）</option>
-                  <option value="senior">高中 HKDSE 必修（中四至中六）</option>
-                </select>
-              </div>
-              <div>
-                <label for="filter-strand" class="field-label">課程範疇</label>
-                <select id="filter-strand" class="select">
-                  <option value="all">全部範疇</option>
-                  <option value="NA">數與代數</option>
-                  <option value="MS">度量、圖形與空間</option>
-                  <option value="DH">數據處理</option>
-                </select>
-              </div>
+          <!-- Active Follow-Up Similar Question Box (shown only when doing a generated follow-up question) -->
+          <div id="followup-question-box" class="followup-active-card" hidden>
+            <div class="followup-active-top">
+              <div id="followup-q-meta" class="q-meta-strip" style="margin-bottom: 0;"></div>
+              <button id="btn-exit-followup" type="button" class="btn-xs">結束跟進題 · 返回自由批改</button>
             </div>
-
-            <div id="sample-question-list" class="question-picker-list" role="listbox" aria-label="示範題目清單"></div>
-          </div>
-
-          <!-- Mode B: Custom / Photo Any Question -->
-          <div id="panel-custom" hidden>
-            <div class="form-grid-3">
-              <div>
-                <label for="custom-topic" class="field-label">課題分類（可選）</label>
-                <select id="custom-topic" class="select"></select>
-              </div>
-              <div>
-                <label for="custom-lang" class="field-label">試卷語言</label>
-                <select id="custom-lang" class="select">
-                  <option value="zh">中文卷</option>
-                  <option value="en">英文卷</option>
-                </select>
-              </div>
-              <div>
-                <label for="custom-marks" class="field-label">滿分（留空自動）</label>
-                <input id="custom-marks" type="number" min="1" max="30" class="input" placeholder="自動" />
-              </div>
-            </div>
-
-            <div class="form-block">
-              <label class="field-label">上傳題目圖片（可選，支援影相／拖放／Ctrl+V 貼圖）</label>
-              <div id="dropzone-question" class="upload-zone">
-                <input id="input-question-files" type="file" accept="image/*" multiple />
-                <div class="upload-title">點擊選擇或拖放題目相片</div>
-                <div class="upload-sub">如題目連同手寫步驟在同一張相片，上傳於此或下方作答區皆可</div>
-              </div>
-              <div id="thumbs-question" class="thumb-grid"></div>
-            </div>
-
-            <div class="form-block">
-              <label for="custom-question-text" class="field-label">或輸入／貼上題目文字（支援 LaTeX，例如 $x^2 - 5x + 6 = 0$）</label>
-              <textarea id="custom-question-text" class="textarea" placeholder="例：已知圓 C 的方程為 x^2 + y^2 - 6x + 4y - 12 = 0，求圓心坐標及半徑。"></textarea>
-            </div>
-
-            <details class="form-block">
-              <summary class="collapsible-summary">進階選項：填寫參考答案或 Marking Scheme（留空由 AI 自動求解；自對模式會自動拆出勾選項）</summary>
-              <div style="margin-top: 8px;">
-                <textarea id="custom-marking-scheme" class="textarea" placeholder="例：(a) 列出圓心 (-D/2, -E/2) = (3, -2) (1A)；計算半徑 r = 5 (1A)。"></textarea>
-              </div>
-            </details>
-          </div>
-
-          <!-- Active Question Preview Card -->
-          <div id="active-question-box" class="question-display">
-            <div id="active-q-meta" class="q-meta-strip"></div>
-            <div id="active-q-prompt" class="math-body"></div>
-            <div id="active-q-weakness" class="target-weakness-note" hidden></div>
-            <div id="active-q-hint-wrap" class="hint-box" hidden>
+            <div id="followup-q-prompt" class="math-body"></div>
+            <div id="followup-q-weakness" class="target-weakness-note" hidden></div>
+            <div id="followup-q-hint-wrap" class="hint-box" hidden>
               <button id="btn-toggle-hint" type="button" class="hint-toggle">顯示解題提示</button>
-              <div id="active-q-hint-content" class="hint-content math-body" hidden></div>
-            </div>
-          </div>
-        </article>
-
-        <!-- Step 2: AI Grading OR Student Self-Check Marking Scheme -->
-        <article class="card">
-          <div class="card-header">
-            <div>
-              <h2 class="card-title">第二步：核對與評分方式</h2>
-              <p class="card-subtitle">可由 AI 視覺逐行批改，或切換至學生自對 Marking Scheme 逐項勾選計分</p>
+              <div id="followup-q-hint-content" class="hint-content math-body" hidden></div>
             </div>
           </div>
 
           <div class="segmented" role="tablist" aria-label="評改模式切換">
-            <button id="tab-grade-ai" type="button" class="seg-btn is-active" role="tab" aria-selected="true">
-              AI 幫改（影相／算式）
+            <button id="tab-mode-single" type="button" class="seg-btn is-active" role="tab" aria-selected="true">
+              單題 AI 改卷
             </button>
-            <button id="tab-grade-self" type="button" class="seg-btn" role="tab" aria-selected="false">
-              學生自對 Marking Scheme 計分
+            <button id="tab-mode-batch" type="button" class="seg-btn" role="tab" aria-selected="false">
+              批量批改（PDF／多張相片）
             </button>
           </div>
 
-          <!-- Sub-panel A: AI Grading Input -->
-          <div id="panel-grade-ai">
+          <!-- Sub-panel A: Single Question AI Grading -->
+          <div id="panel-mode-single">
             <div class="form-block">
-              <label class="field-label">上傳手寫解題相片（支援多頁、手機拍照、拖放或 Ctrl+V 貼上）</label>
+              <label class="field-label">上傳「題目＋手寫作答」相片或 PDF（支援拍照、拖放或 Ctrl+V 貼上；批改後不保留）</label>
               <div id="dropzone-answer" class="upload-zone">
-                <input id="input-answer-files" type="file" accept="image/*" multiple />
-                <div class="upload-title">點擊拍照／上傳手寫答卷相片</div>
-                <div class="upload-sub">建議光線充足並拍齊每一行運算步驟，讓 AI 準確給 M 分</div>
+                <input id="input-answer-files" type="file" accept="image/*,application/pdf" multiple />
+                <div class="upload-title">點擊拍照／選擇相片或 PDF 檔案</div>
+                <div class="upload-sub">把題目連同手寫步驟一次過拍入即可，AI 會自動辨識題目、寫明分數及逐行 M/A 分</div>
               </div>
               <div id="thumbs-answer" class="thumb-grid"></div>
             </div>
 
             <div class="form-block">
-              <label for="student-steps" class="field-label">解題步驟（文字／算式，可配合上方相片或單獨輸入）</label>
+              <label for="student-steps" class="field-label">補充文字步驟／算式（選填，可配合上方相片或直接輸入跟進題作答）</label>
               <div id="symbol-bar" class="symbol-bar" aria-label="常用數學符號快捷鍵">
                 <button type="button" class="sym-btn" data-sym="²">²</button>
                 <button type="button" class="sym-btn" data-sym="³">³</button>
@@ -280,13 +203,36 @@
                 <button type="button" class="sym-btn" data-sym="∴ ">∴</button>
                 <button type="button" class="sym-btn" data-sym="⇒ ">⇒</button>
               </div>
-              <textarea id="student-steps" class="textarea" placeholder="例：(a) Δ > 0，(-6)² - 4(1)(2k - 1) > 0，36 - 8k + 4 > 0，k < 5&#10;(b) 2k - 1 = 7 ⇒ k = 4 ..."></textarea>
+              <textarea id="student-steps" class="textarea" placeholder="例：如已上傳清晰相片，此欄可留空；若正在做跟進類似題，亦可直接拍照或在此輸入解題步驟。"></textarea>
             </div>
 
             <div class="form-block">
-              <label for="student-final-answer" class="field-label">最終答案（簡寫即可）</label>
+              <label for="student-final-answer" class="field-label">最終答案（選填）</label>
               <input id="student-final-answer" type="text" class="input" placeholder="例：(a) k < 5；(b) k = 4，x = 3 ± √2" />
             </div>
+
+            <details class="form-block">
+              <summary class="collapsible-summary">進階選項（試卷語言／指定滿分／參考答案，通常留空即可）</summary>
+              <div style="margin-top: 10px; display: flex; flex-direction: column; gap: 10px;">
+                <div class="filter-row" style="margin-bottom: 0;">
+                  <div>
+                    <label for="opt-lang" class="field-label">試卷語言</label>
+                    <select id="opt-lang" class="select">
+                      <option value="zh">中文卷（繁體中文）</option>
+                      <option value="en">英文卷（English）</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label for="opt-marks" class="field-label">指定滿分（留空依題目寫明／AI 判斷）</label>
+                    <input id="opt-marks" type="number" min="1" max="30" class="input" placeholder="自動依題目判斷" />
+                  </div>
+                </div>
+                <div>
+                  <label for="opt-marking-scheme" class="field-label">參考答案或 Marking Scheme（選填）</label>
+                  <textarea id="opt-marking-scheme" class="textarea" style="min-height: 68px;" placeholder="留空由 AI 自動求解並按 HKDSE M/A 準則批改"></textarea>
+                </div>
+              </div>
+            </details>
 
             <div id="submit-error" class="notice-banner is-error" hidden></div>
 
@@ -295,79 +241,80 @@
             </button>
           </div>
 
-          <!-- Sub-panel B: Student Self-Check Marking Scheme -->
-          <div id="panel-grade-self" hidden>
-            <div class="self-check-header">
-              <div>
-                <div style="font-size: 13.5px; font-weight: 700;">對照草稿紙步驟，勾選你做對的得分點</div>
-                <div style="font-size: 12px; color: var(--ink-secondary);">零 API 費用，即時計算得分、存入統計並出類似題目</div>
-              </div>
-              <div id="self-score-live" class="self-score-live">0 / 5 分</div>
-            </div>
-
-            <details id="self-ref-solution-details" class="solution-panel" style="margin-bottom: 12px;">
-              <summary>先展開標準參考步驟核對你的做法</summary>
-              <div class="solution-body">
-                <div id="self-ref-solution" class="math-body"></div>
-                <div id="self-ref-answer" class="final-ans-bar math-body"></div>
-              </div>
-            </details>
-
-            <div id="self-rubric-list" class="rubric-check-list"></div>
-
+          <!-- Sub-panel B: Batch Grading (PDF or Multiple Photos) -->
+          <div id="panel-mode-batch" hidden>
             <div class="form-block">
-              <label class="field-label">如有失分，請勾選主要錯因（方便下一題類題針對補強及統計）：</label>
-              <div id="self-error-tags" class="tag-picker"></div>
+              <label class="field-label">上傳 PDF 功課／測驗卷 或 多張答卷相片（一次過全部批改，批改後自動清除檔案）</label>
+              <div id="dropzone-batch" class="upload-zone">
+                <input id="input-batch-files" type="file" accept="image/*,application/pdf" multiple />
+                <div class="upload-title">點擊選擇或拖放 PDF 檔 ／ 多張相片</div>
+                <div class="upload-sub">支援多頁 PDF（建議 3MB 內）或多張相片（自動壓縮分批處理），AI 會逐題評分並對低於 50% 的題目即時出跟進類題</div>
+              </div>
+              <div id="batch-file-list" class="batch-file-list"></div>
             </div>
 
             <div class="form-block">
-              <label for="self-reflection" class="field-label">自我檢討筆記（可選，會一併寫入錯題本 PDF）</label>
-              <input id="self-reflection" type="text" class="input" placeholder="例：第 (b) 部開平方時唔記得寫負根 -4" />
+              <label for="batch-lang" class="field-label">批改報告與跟進類題語言</label>
+              <select id="batch-lang" class="select">
+                <option value="zh">中文卷（繁體中文）</option>
+                <option value="en">英文卷（English）</option>
+              </select>
             </div>
 
-            <button id="btn-submit-self" type="button" class="btn-primary">
-              確認自對得分並紀錄（可即出類似題目）
+            <div id="batch-error" class="notice-banner is-error" hidden></div>
+
+            <button id="btn-grade-batch" type="button" class="btn-primary">
+              <span id="btn-grade-batch-label">開始批量 AI 批改</span>
             </button>
           </div>
         </article>
       </section>
 
-      <!-- RIGHT PANE: GRADING REPORT & SIMILAR QUESTION LOOP -->
-      <section class="pane" aria-label="改卷報告與類題生成">
+      <!-- RIGHT PANE: GRADING REPORT & AUTO FOLLOW-UP LOOP -->
+      <section class="pane" aria-label="改卷報告與即時跟進類題">
         <article id="report-card" class="card">
           <div id="report-empty" class="empty-report">
-            <h2 class="card-title" style="font-size: 18px;">準備好改卷與練習</h2>
-            <p class="card-subtitle" style="margin-top: 6px;">在左側揀選一道中學必修題（或影相上傳任何數學題），交給 AI 改卷或用 Marking Scheme 自對計分，完成後即時針對錯處出類似題目並記錄學習進度。</p>
+            <h2 class="card-title" style="font-size: 18px;">上載相片或 PDF，即時批改與跟進</h2>
+            <p class="card-subtitle" style="margin-top: 6px;">在左側直接拍照／上傳單題或批量功課（PDF／多張相片）。AI 會依題目寫明的分數（或自動判斷滿分）逐行給分，並自動把紀錄分成「完全正確」、「部分正確」及「需要跟進」。</p>
             <div class="empty-steps">
               <div class="empty-step">
-                <div class="empty-step-num">01 · 雙軌改卷</div>
-                <div class="empty-step-title">AI 視覺改卷＋自對計分</div>
-                <div class="empty-step-desc">支援影相手寫 M/A 分批改，或學生對照 Marking Scheme 逐項勾選計分。</div>
+                <div class="empty-step-num">01 · 單題與批量</div>
+                <div class="empty-step-title">支援 PDF 及多張相片</div>
+                <div class="empty-step-desc">一次過批改整份功課，批改完成後自動清除相片不佔空間。</div>
               </div>
               <div class="empty-step">
-                <div class="empty-step-num">02 · 個人錯題本</div>
-                <div class="empty-step-title">一鍵匯出 A4 PDF 錯題本</div>
-                <div class="empty-step-desc">自動保存你的失分位置與標準步驟，隨時列印錯題本重溫。</div>
+                <div class="empty-step-num">02 · 三級分類紀錄</div>
+                <div class="empty-step-title">滿分／50%+／需跟進</div>
+                <div class="empty-step-desc">錯題本清晰區分完全正確、部分正確（50%–99%）及需要跟進（&lt;50%）。</div>
               </div>
               <div class="empty-step">
-                <div class="empty-step-num">03 · 雙重驗算類題</div>
-                <div class="empty-step-title">即時再做類似題過關</div>
-                <div class="empty-step-desc">針對剛才失分位自動作新題，並經獨立審題驗算確保答案無誤。</div>
+                <div class="empty-step-num">03 · 即時跟進類題</div>
+                <div class="empty-step-title">低於 50% 自動出新題</div>
+                <div class="empty-step-desc">凡「需要跟進」的題目，系統即時生成類似題讓學生馬上再練。</div>
               </div>
             </div>
           </div>
 
           <div id="report-loading" class="loading-card" hidden>
             <div class="spinner is-dark" aria-hidden="true"></div>
-            <div id="report-loading-text" style="font-weight: 700; color: var(--ink-primary);">AI 正在逐行批改你的步驟與算式...</div>
-            <p class="card-subtitle" style="margin-top: 6px;">正在核對方法分（M mark）、答案分（A mark）與標準步驟</p>
+            <div id="report-loading-text" style="font-weight: 700; color: var(--ink-primary);">AI 正在逐行批改步驟與算式...</div>
+            <p id="report-loading-sub" class="card-subtitle" style="margin-top: 6px;">正在判斷題目分數、核對 M/A 步驟分及檢查掌握程度</p>
           </div>
 
           <div id="report-result" hidden>
+            <!-- Batch Summary & Question Switcher (shown for batch results) -->
+            <div id="batch-summary-box" class="batch-summary-box" hidden>
+              <div class="batch-summary-head">
+                <strong id="batch-summary-title" style="font-size: 13.5px;">批量批改完成</strong>
+                <div id="batch-summary-counts" class="batch-summary-counts"></div>
+              </div>
+              <div id="batch-q-tabs" class="batch-q-tabs"></div>
+            </div>
+
             <div class="report-toolbar">
               <span id="report-drive-badge" class="drive-sync-pill">已紀錄練習成績</span>
               <button id="btn-export-current-pdf" type="button" class="btn-ghost-sm">
-                匯出本題／練習鏈 PDF
+                匯出本輪報告 PDF
               </button>
             </div>
 
@@ -383,13 +330,29 @@
               </div>
 
               <div class="score-summary">
-                <div id="score-fraction" class="score-fraction">0 / 5 分</div>
+                <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                  <div id="score-fraction" class="score-fraction">0 / 5 分</div>
+                  <span id="score-mastery-pill" class="mastery-pill is-full">完全正確</span>
+                  <span id="score-mark-source" class="meta-tag" style="font-size: 11px;"></span>
+                </div>
                 <div id="score-caption" class="score-caption"></div>
                 <div id="score-tags" class="tag-row"></div>
               </div>
             </div>
 
-            <h3 class="section-heading">
+            <!-- Auto Immediate Follow-up Box for <50% (需要跟進) -->
+            <div id="auto-followup-box" class="auto-followup-box" hidden>
+              <div class="auto-followup-head">
+                <div class="auto-followup-title">⚠ 需要跟進（得分低於 50%）· 即時生成類似跟進題</div>
+                <span id="auto-followup-status" class="meta-tag">準備中...</span>
+              </div>
+              <div id="auto-followup-body" class="auto-followup-prompt math-body"></div>
+              <button id="btn-start-auto-followup" type="button" class="btn-primary" hidden>
+                立即開始做這題跟進練習
+              </button>
+            </div>
+
+            <h3 class="section-heading" style="margin-top: 14px;">
               <span>逐項得分點（M / A 分評核）</span>
             </h3>
             <div id="step-marks-list" class="step-list"></div>
@@ -414,7 +377,7 @@
             </details>
 
             <div class="similar-panel">
-              <h3 class="similar-title">趁熱打鐵：再作一題類似題目練習</h3>
+              <h3 class="similar-title">想再多做一題？手動生成類似練習題</h3>
               <p id="similar-focus-text" class="similar-focus">系統會根據剛才的錯處，生成一題全新數值的同構題並作獨立驗算。</p>
               <div class="similar-btn-grid">
                 <button type="button" class="similar-btn" data-diff="easier">
@@ -437,11 +400,61 @@
     </main>
   </div>
 
-  <!-- ================= TEACHER: STUDENT ACCOUNT MANAGEMENT MODAL ================= -->
+  <!-- ================= ADMIN-ONLY: TEACHER ACCOUNT MANAGEMENT MODAL ================= -->
+  <div id="teachers-modal" class="backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="teachers-title">
+    <div class="modal is-wide">
+      <div class="modal-header">
+        <h2 id="teachers-title">管理員專區 · 教師帳戶管理</h2>
+        <button id="btn-close-teachers" type="button" class="close-btn" aria-label="關閉">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div id="teacher-notice" class="notice-banner is-warn" hidden></div>
+
+        <form id="form-add-teacher" class="form-block" style="padding: 14px; border-radius: 12px; background: var(--bg-inset); border: 1px solid var(--border-hairline);">
+          <div style="font-size: 13px; font-weight: 700; margin-bottom: 10px;">新增教師帳戶（教師可查看學生統計、新增學生及管理自己建立的學生）</div>
+          <div class="teacher-form-grid">
+            <div>
+              <label class="field-label" for="new-t-name">老師姓名*</label>
+              <input id="new-t-name" type="text" class="input" placeholder="例：TM Wong" required />
+            </div>
+            <div>
+              <label class="field-label" for="new-t-user">登入帳號（留空自動）</label>
+              <input id="new-t-user" type="text" class="input" placeholder="例：tmwong" />
+            </div>
+            <div>
+              <label class="field-label" for="new-t-pass">初始密碼</label>
+              <input id="new-t-pass" type="text" class="input" value="yckmc2026" />
+            </div>
+            <button type="submit" class="btn-primary" style="padding: 9px 14px; font-size: 13px;">新增老師</button>
+          </div>
+        </form>
+
+        <div class="data-table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>老師姓名</th>
+                <th>登入帳號</th>
+                <th>已建立學生人數</th>
+                <th>狀態</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody id="teachers-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button id="btn-done-teachers" type="button" class="btn-secondary">關閉</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= STAFF (ADMIN + TEACHER): STUDENT ACCOUNT MANAGEMENT MODAL ================= -->
   <div id="students-modal" class="backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="students-title">
     <div class="modal is-wide">
       <div class="modal-header">
-        <h2 id="students-title">教師專區 · 學生帳戶管理</h2>
+        <h2 id="students-title">學生帳戶管理</h2>
         <button id="btn-close-students" type="button" class="close-btn" aria-label="關閉">&times;</button>
       </div>
       <div class="modal-body">
@@ -455,7 +468,7 @@
         <!-- Tab 1: Single Add + Roster Table -->
         <div id="panel-stu-single">
           <form id="form-add-student" class="form-block" style="padding: 14px; border-radius: 12px; background: var(--bg-inset); border: 1px solid var(--border-hairline);">
-            <div style="font-size: 13px; font-weight: 700; margin-bottom: 10px;">新增單個學生帳戶</div>
+            <div style="font-size: 13px; font-weight: 700; margin-bottom: 10px;">新增單個學生帳戶（學生不可自行註冊；一般老師只能管理或刪除自己新增的學生）</div>
             <div class="stu-form-grid">
               <div>
                 <label class="field-label" for="new-stu-class">班別*</label>
@@ -483,12 +496,16 @@
 
           <div class="analytics-toolbar" style="margin-bottom: 10px;">
             <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-              <select id="stu-filter-class" class="select" style="width: 130px; padding: 6px 10px;">
+              <select id="stu-filter-owner" class="select" style="width: 145px; padding: 6px 10px;">
+                <option value="all">全部學生名單</option>
+                <option value="mine">只看我新增的學生</option>
+              </select>
+              <select id="stu-filter-class" class="select" style="width: 120px; padding: 6px 10px;">
                 <option value="all">全部班別</option>
               </select>
-              <input id="stu-search-input" type="text" class="input" style="width: 180px; padding: 6px 10px;" placeholder="搜尋姓名或帳號..." />
+              <input id="stu-search-input" type="text" class="input" style="width: 170px; padding: 6px 10px;" placeholder="搜尋姓名或帳號..." />
             </div>
-            <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+            <div style="display: flex; gap: 8px; flex-wrap: wrap;" data-admin-only hidden>
               <button id="btn-backup-users-drive" type="button" class="btn-secondary" style="font-size: 12.5px; padding: 6px 11px;">備份帳戶至 Google Drive</button>
               <button id="btn-restore-users-drive" type="button" class="btn-secondary" style="font-size: 12.5px; padding: 6px 11px;">從 Google Drive 還原</button>
             </div>
@@ -502,7 +519,8 @@
                   <th>學號</th>
                   <th>姓名</th>
                   <th>登入帳號</th>
-                  <th>已做題數 / 平均</th>
+                  <th>建立老師</th>
+                  <th>已做 / 平均</th>
                   <th>狀態</th>
                   <th>操作</th>
                 </tr>
@@ -536,11 +554,11 @@
     </div>
   </div>
 
-  <!-- ================= TEACHER: SETTINGS MODAL ================= -->
+  <!-- ================= ADMIN-ONLY: SYSTEM SETTINGS MODAL ================= -->
   <div id="settings-modal" class="backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="settings-title">
     <div class="modal" style="max-width: 600px;">
       <div class="modal-header">
-        <h2 id="settings-title">教師系統設定（AI 引擎與學校 Google Drive 同步）</h2>
+        <h2 id="settings-title">管理員系統設定（AI 引擎與學校 Google Drive 同步）</h2>
         <button id="btn-close-settings" type="button" class="close-btn" aria-label="關閉">&times;</button>
       </div>
       <div class="modal-body">
@@ -564,7 +582,7 @@
             <div class="radio-row">
               <label class="radio-label">
                 <input type="radio" name="ai-provider" value="gemini" checked />
-                Google Gemini（推薦・支援手寫讀圖）
+                Google Gemini（推薦・支援 PDF 及手寫讀圖）
               </label>
               <label class="radio-label">
                 <input type="radio" name="ai-provider" value="openai" />
@@ -576,15 +594,16 @@
           <div id="cfg-gemini-fields">
             <div class="form-block">
               <label for="cfg-gemini-key" class="field-label">Gemini API Key</label>
-              <input id="cfg-gemini-key" type="password" class="input" placeholder="AIza..." autocomplete="off" />
-              <div id="server-gemini-hint" class="helper-text">建議同時設於 Render 環境變數 GEMINI_API_KEY，確保免費版重啟後永不遺失。</div>
+              <input id="cfg-gemini-key" type="password" class="input" placeholder="AIza... 或 AQ...." autocomplete="off" />
+              <div id="server-gemini-hint" class="helper-text">建議同時設於 Vercel 環境變數 GEMINI_API_KEY，確保重新部署後永不遺失。</div>
             </div>
             <div class="form-block">
               <label for="cfg-gemini-model" class="field-label">Gemini 模型</label>
               <select id="cfg-gemini-model" class="select">
-                <option value="gemini-2.5-flash">gemini-2.5-flash（預設・快且準）</option>
-                <option value="gemini-2.5-pro">gemini-2.5-pro（最強數學推理）</option>
-                <option value="gemini-2.0-flash">gemini-2.0-flash</option>
+                <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite（預設・極速讀圖）</option>
+                <option value="gemini-3.8-flash">gemini-3.8-flash（均衡準確）</option>
+                <option value="gemini-3-flash-preview">gemini-3-flash-preview</option>
+                <option value="gemini-2.5-flash">gemini-2.5-flash</option>
               </select>
             </div>
           </div>
@@ -610,7 +629,7 @@
           <div class="form-block">
             <label for="cfg-gdrive-url" class="field-label">學校 Google Drive Apps Script 網頁應用程式網址（Web App URL）</label>
             <input id="cfg-gdrive-url" type="url" class="input" placeholder="https://script.google.com/macros/s/.../exec" />
-            <div class="helper-text">系統會自動將「作答明細」、「全班錯題統計」及「學生帳戶備份」同步到你學校 Google Drive 試算表。</div>
+            <div class="helper-text">系統會自動將「作答明細（含三級掌握分類）」、「全班錯題統計」及「帳戶備份」同步到學校 Google Drive 試算表。</div>
           </div>
 
           <div class="form-block">
@@ -621,27 +640,23 @@
           <div class="form-block" style="display: flex; flex-direction: column; gap: 8px;">
             <label class="radio-label" style="font-weight: 500; font-size: 13px;">
               <input id="cfg-gdrive-autosync" type="checkbox" checked />
-              每次學生完成改卷或自對計分後，自動同步至學校 Google Drive
-            </label>
-            <label class="radio-label" style="font-weight: 500; font-size: 13px;">
-              <input id="cfg-gdrive-images" type="checkbox" />
-              同時將手寫作答圖片存檔至學校 Drive 資料夾（須於腳本填入 ARCHIVE_FOLDER_ID）
+              每次學生完成批改後，自動同步統計紀錄至學校 Google Drive（不保留學生相片）
             </label>
           </div>
 
           <div style="display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px;">
             <button id="btn-test-gdrive" type="button" class="btn-secondary">測試學校 Google Drive 連線</button>
-            <button id="btn-copy-gas" type="button" class="btn-secondary">一鍵複製最新 Code.gs（含帳戶備份）</button>
+            <button id="btn-copy-gas" type="button" class="btn-secondary">一鍵複製最新 v3 Code.gs</button>
           </div>
           <div id="gdrive-test-result" class="notice-banner is-warn" hidden></div>
 
           <details>
-            <summary class="collapsible-summary">查看 2 分鐘設定教學與 Code.gs 預覽</summary>
+            <summary class="collapsible-summary">查看設定教學與最新 v3 Code.gs 預覽</summary>
             <ol class="guide-steps">
-              <li>在<strong>學校 Google Drive</strong> 建立一個 Google 試算表（如命名為「中學數學改卷統計」）。</li>
-              <li>點擊試算表選單：<strong>擴充功能 &gt; Apps Script</strong>，貼上上方複製的 <code>Code.gs</code> 並按儲存。</li>
-              <li>點擊右上角 <strong>部署 &gt; 新增部署作業 &gt; 網頁應用程式</strong>，執行身分設為<strong>我</strong>、誰可以存取設為<strong>所有人</strong>。</li>
-              <li>複製生成的 <code>/exec</code> 網址貼入上方欄位（亦建議設於 Render 環境變數 <code>GDRIVE_WEBHOOK_URL</code>）。</li>
+              <li>在<strong>學校 Google Drive</strong> 打開你的數學改卷統計試算表。</li>
+              <li>點擊試算表選單：<strong>擴充功能 &gt; Apps Script</strong>，貼上上方複製的最新 v3 <code>Code.gs</code> 並儲存。</li>
+              <li>點擊右上角 <strong>部署 &gt; 管理部署作業 &gt; 編輯（鉛筆）&gt; 新版本 &gt; 部署</strong>，即可無縫更新（網址不變）。</li>
+              <li>複製 <code>/exec</code> 網址貼入上方欄位（亦建議設於 Vercel 環境變數 <code>GDRIVE_WEBHOOK_URL</code>）。</li>
             </ol>
             <pre id="gas-code-preview" class="code-preview">載入腳本中...</pre>
           </details>
@@ -654,45 +669,53 @@
     </div>
   </div>
 
-  <!-- ================= TEACHER: CLASS ANALYTICS MODAL ================= -->
+  <!-- ================= STAFF (ADMIN + TEACHER): CLASS ANALYTICS MODAL ================= -->
   <div id="analytics-modal" class="backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="analytics-title">
     <div class="modal is-wide">
       <div class="modal-header">
-        <h2 id="analytics-title">教師專區 · 全班與個別學生統計數據</h2>
+        <h2 id="analytics-title">學生學習統計與三級掌握分析</h2>
         <button id="btn-close-analytics" type="button" class="close-btn" aria-label="關閉">&times;</button>
       </div>
       <div class="modal-body">
         <div class="analytics-toolbar">
           <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-            <select id="analytics-class-filter" class="select" style="width: 135px; padding: 6px 10px;">
+            <select id="analytics-scope-filter" class="select" style="width: 145px; padding: 6px 10px;">
+              <option value="all">全部學生數據</option>
+              <option value="mine">只看我新增的學生</option>
+            </select>
+            <select id="analytics-class-filter" class="select" style="width: 120px; padding: 6px 10px;">
               <option value="all">全部班別</option>
             </select>
-            <input id="analytics-student-search" type="text" class="input" style="width: 180px; padding: 6px 10px;" placeholder="搜尋學生姓名／帳號..." />
+            <input id="analytics-student-search" type="text" class="input" style="width: 170px; padding: 6px 10px;" placeholder="搜尋學生姓名／帳號..." />
           </div>
           <div style="display: flex; flex-wrap: wrap; gap: 8px;">
-            <button id="btn-sync-all-drive" type="button" class="btn-secondary">同步至學校 Google Drive</button>
+            <button id="btn-sync-all-drive" type="button" class="btn-secondary" data-admin-only hidden>同步至學校 Google Drive</button>
             <button id="btn-export-csv" type="button" class="btn-primary" style="width: auto; padding: 8px 14px; font-size: 13px;">匯出統計 Excel (CSV)</button>
           </div>
         </div>
 
         <div id="analytics-sync-banner" class="notice-banner is-warn" hidden></div>
 
-        <div class="kpi-grid">
+        <div class="kpi-grid-5">
           <div class="kpi-card">
-            <div class="kpi-label">總作答提交</div>
+            <div class="kpi-label">總批改題數</div>
             <div id="kpi-total" class="kpi-value">0</div>
-          </div>
-          <div class="kpi-card">
-            <div class="kpi-label">已練習學生人數</div>
-            <div id="kpi-students" class="kpi-value">0</div>
           </div>
           <div class="kpi-card">
             <div class="kpi-label">平均得分率</div>
             <div id="kpi-avg" class="kpi-value">0%</div>
           </div>
-          <div class="kpi-card">
-            <div class="kpi-label">80% 以上過關率</div>
-            <div id="kpi-pass" class="kpi-value">0%</div>
+          <div class="kpi-card" style="background: var(--success-bg); border-color: var(--success-border);">
+            <div class="kpi-label" style="color: var(--success-ink);">✓ 完全正確（滿分）</div>
+            <div id="kpi-full" class="kpi-value" style="color: var(--success-ink);">0</div>
+          </div>
+          <div class="kpi-card" style="background: var(--warn-bg); border-color: var(--warn-border);">
+            <div class="kpi-label" style="color: var(--warn-ink);">◐ 部分正確（50%+）</div>
+            <div id="kpi-partial" class="kpi-value" style="color: var(--warn-ink);">0</div>
+          </div>
+          <div class="kpi-card" style="background: var(--danger-bg); border-color: var(--danger-border);">
+            <div class="kpi-label" style="color: var(--danger-ink);">⚠ 需要跟進（&lt;50%）</div>
+            <div id="kpi-followup" class="kpi-value" style="color: var(--danger-ink);">0</div>
           </div>
         </div>
 
@@ -726,9 +749,9 @@
               <tr>
                 <th>班別／學號</th>
                 <th>姓名（帳號）</th>
-                <th>已做次數</th>
-                <th>平均得分率</th>
-                <th>80% 過關率</th>
+                <th>題數</th>
+                <th>平均分</th>
+                <th>滿分 / 部分 / 需跟進</th>
                 <th>最弱課題</th>
               </tr>
             </thead>
@@ -744,8 +767,8 @@
                 <th>時間</th>
                 <th>班別／姓名</th>
                 <th>課題</th>
-                <th>方式</th>
                 <th>得分</th>
+                <th>掌握程度</th>
                 <th>錯因標籤</th>
                 <th>Drive</th>
               </tr>
@@ -791,20 +814,23 @@
     </div>
   </div>
 
-  <!-- ================= PERSONAL MISTAKE NOTEBOOK DRAWER ================= -->
+  <!-- ================= PERSONAL 3-TIER MISTAKE NOTEBOOK DRAWER ================= -->
   <div id="history-drawer" class="drawer-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="history-title">
     <div class="drawer">
       <div class="modal-header">
-        <h2 id="history-title">我的錯題本與練習紀錄</h2>
+        <h2 id="history-title">錯題本紀錄（三級掌握分類）</h2>
         <button id="btn-close-history" type="button" class="close-btn" aria-label="關閉">&times;</button>
       </div>
+      <div id="history-tabs" class="drawer-tabs" role="tablist">
+        <button type="button" class="drawer-tab is-active" data-hfilter="all">全部 (<span id="hcount-all">0</span>)</button>
+        <button type="button" class="drawer-tab is-followup" data-hfilter="followup">⚠ 需跟進 (<span id="hcount-followup">0</span>)</button>
+        <button type="button" class="drawer-tab is-partial" data-hfilter="partial">◐ 部分 (<span id="hcount-partial">0</span>)</button>
+        <button type="button" class="drawer-tab is-full" data-hfilter="full">✓ 滿分 (<span id="hcount-full">0</span>)</button>
+      </div>
       <div class="drawer-controls">
-        <select id="history-filter" class="select" style="width: 155px; padding: 6px 10px; font-size: 13px;">
-          <option value="all">全部紀錄</option>
-          <option value="mistakes">只看未滿分錯題</option>
-        </select>
+        <span id="history-filter-desc" style="font-size: 12px; color: var(--ink-secondary); font-weight: 600;">全部作答紀錄</span>
         <button id="btn-export-history-pdf" type="button" class="btn-primary" style="width: auto; padding: 7px 12px; font-size: 12.5px;">
-          匯出錯題本 PDF
+          匯出目前分類 PDF
         </button>
       </div>
       <div id="history-list" class="drawer-body"></div>

@@ -1,49 +1,39 @@
-import {
-  CURRICULUM_TOPICS,
-  SAMPLE_QUESTIONS,
-  ERROR_TAG_OPTIONS,
-  getTopicLabel,
-  parseRubricItems
-} from './curriculum.js';
-
-const STORAGE_TOKEN_KEY = 'hk_math_ai_grader_token_v2';
-const STORAGE_HISTORY_PREFIX = 'hk_math_ai_grader_history_v2_';
+const STORAGE_TOKEN_KEY = 'hk_math_ai_grader_token_v3';
+const STORAGE_HISTORY_PREFIX = 'hk_math_ai_grader_history_v3_';
 
 // ================= APPLICATION STATE =================
 const state = {
   token: localStorage.getItem(STORAGE_TOKEN_KEY) || '',
-  user: null, // { id, role, username, className, studentNo, studentName }
+  user: null, // { id, role: 'admin'|'teacher'|'student', username, className, studentNo, studentName, createdBy }
   schoolName: '',
   aiReady: false,
   aiModel: '',
   hasGdriveWebhook: false,
-  loginRole: 'student',
+  loginRole: 'student', // 'student' | 'staff'
 
-  mode: 'bank', // 'bank' | 'custom' | 'generated'
-  gradingMode: 'ai', // 'ai' | 'self'
-  filterLevel: 'all',
-  filterStrand: 'all',
-  selectedSampleId: SAMPLE_QUESTIONS[0].id,
-  activeQuestion: { ...SAMPLE_QUESTIONS[0] },
-  questionImages: [],
-  answerImages: [],
+  gradingTab: 'single', // 'single' | 'batch'
+  activeFollowUpQuestion: null, // populated when doing an auto/manual follow-up similar question
+  singleFiles: [], // [{ name, mimeType, size, dataUrl }]
+  batchFiles: [],  // [{ name, mimeType, size, dataUrl }]
   lastFocusedInput: null,
+
   isGrading: false,
   isGenerating: false,
   serverStatus: null,
   history: [],
+  historyFilter: 'all', // 'all' | 'followup' | 'partial' | 'full'
 
-  // Self-check state
-  selfRubricItems: [],
-  selfChecked: new Set(),
-  selfErrorTags: new Set(),
+  // Current batch or single report display state
+  currentBatchItems: [], // [{ question, result, driveSynced }]
+  activeBatchIndex: 0,
 
-  // Practice chain
+  // Practice chain (for follow-up retries)
   chain: [],
   activeChainIndex: -1,
   gasScriptCode: '',
 
-  // Teacher student manager
+  // Admin & Teacher managers
+  teachersRoster: [],
   studentsRoster: [],
   lastBulkCreated: []
 };
@@ -58,7 +48,7 @@ const els = {
   loginBrandTitle: $('login-brand-title'),
   headerBrandTitle: $('header-brand-title'),
   loginTabStudent: $('login-tab-student'),
-  loginTabTeacher: $('login-tab-teacher'),
+  loginTabStaff: $('login-tab-staff'),
   loginUserLabel: $('login-user-label'),
   loginForm: $('login-form'),
   loginUsername: $('login-username'),
@@ -68,6 +58,7 @@ const els = {
   loginHintBox: $('login-hint-box'),
 
   // Header & User bar
+  btnOpenTeachers: $('btn-open-teachers'),
   btnOpenStudents: $('btn-open-students'),
   btnOpenAnalytics: $('btn-open-analytics'),
   btnOpenSettings: $('btn-open-settings'),
@@ -80,73 +71,76 @@ const els = {
   userRoleChip: $('user-role-chip'),
   userIdentityText: $('user-identity-text'),
   userUsernameTag: $('user-username-tag'),
-  studentAiStatus: $('student-ai-status'),
+  nonadminAiStatus: $('nonadmin-ai-status'),
   driveBarStatus: $('drive-bar-status'),
 
   chainBar: $('chain-bar'),
   chainNodes: $('chain-nodes'),
   btnResetChain: $('btn-reset-chain'),
 
-  tabBank: $('tab-bank'),
-  tabCustom: $('tab-custom'),
-  panelBank: $('panel-bank'),
-  panelCustom: $('panel-custom'),
-  filterLevel: $('filter-level'),
-  filterStrand: $('filter-strand'),
-  sampleList: $('sample-question-list'),
-
-  customTopic: $('custom-topic'),
-  customLang: $('custom-lang'),
-  customMarks: $('custom-marks'),
-  customQuestionText: $('custom-question-text'),
-  customMarkingScheme: $('custom-marking-scheme'),
-  dropzoneQuestion: $('dropzone-question'),
-  inputQuestionFiles: $('input-question-files'),
-  thumbsQuestion: $('thumbs-question'),
-
-  activeQuestionBox: $('active-question-box'),
-  activeQMeta: $('active-q-meta'),
-  activeQPrompt: $('active-q-prompt'),
-  activeQWeakness: $('active-q-weakness'),
-  activeQHintWrap: $('active-q-hint-wrap'),
+  // Left pane: Follow-up active question box
+  followupQuestionBox: $('followup-question-box'),
+  followupQMeta: $('followup-q-meta'),
+  followupQPrompt: $('followup-q-prompt'),
+  followupQWeakness: $('followup-q-weakness'),
+  followupQHintWrap: $('followup-q-hint-wrap'),
   btnToggleHint: $('btn-toggle-hint'),
-  activeQHintContent: $('active-q-hint-content'),
+  followupQHintContent: $('followup-q-hint-content'),
+  btnExitFollowup: $('btn-exit-followup'),
 
-  tabGradeAi: $('tab-grade-ai'),
-  tabGradeSelf: $('tab-grade-self'),
-  panelGradeAi: $('panel-grade-ai'),
-  panelGradeSelf: $('panel-grade-self'),
+  // Left pane: Single vs Batch tabs
+  tabModeSingle: $('tab-mode-single'),
+  tabModeBatch: $('tab-mode-batch'),
+  panelModeSingle: $('panel-mode-single'),
+  panelModeBatch: $('panel-mode-batch'),
 
+  // Single mode inputs
   dropzoneAnswer: $('dropzone-answer'),
   inputAnswerFiles: $('input-answer-files'),
   thumbsAnswer: $('thumbs-answer'),
   symbolBar: $('symbol-bar'),
   studentSteps: $('student-steps'),
   studentFinalAnswer: $('student-final-answer'),
+  optLang: $('opt-lang'),
+  optMarks: $('opt-marks'),
+  optMarkingScheme: $('opt-marking-scheme'),
   submitError: $('submit-error'),
   btnGrade: $('btn-grade'),
   btnGradeLabel: $('btn-grade-label'),
 
-  selfScoreLive: $('self-score-live'),
-  selfRefSolution: $('self-ref-solution'),
-  selfRefAnswer: $('self-ref-answer'),
-  selfRubricList: $('self-rubric-list'),
-  selfErrorTags: $('self-error-tags'),
-  selfReflection: $('self-reflection'),
-  btnSubmitSelf: $('btn-submit-self'),
+  // Batch mode inputs
+  dropzoneBatch: $('dropzone-batch'),
+  inputBatchFiles: $('input-batch-files'),
+  batchFileList: $('batch-file-list'),
+  batchLang: $('batch-lang'),
+  batchError: $('batch-error'),
+  btnGradeBatch: $('btn-grade-batch'),
+  btnGradeBatchLabel: $('btn-grade-batch-label'),
 
+  // Right pane: Report
   reportEmpty: $('report-empty'),
   reportLoading: $('report-loading'),
   reportLoadingText: $('report-loading-text'),
+  reportLoadingSub: $('report-loading-sub'),
   reportResult: $('report-result'),
+  batchSummaryBox: $('batch-summary-box'),
+  batchSummaryTitle: $('batch-summary-title'),
+  batchSummaryCounts: $('batch-summary-counts'),
+  batchQTabs: $('batch-q-tabs'),
   reportDriveBadge: $('report-drive-badge'),
   btnExportCurrentPdf: $('btn-export-current-pdf'),
   reportNotice: $('report-notice'),
   scoreRingFg: $('score-ring-fg'),
   scorePctText: $('score-pct-text'),
   scoreFraction: $('score-fraction'),
+  scoreMasteryPill: $('score-mastery-pill'),
+  scoreMarkSource: $('score-mark-source'),
   scoreCaption: $('score-caption'),
   scoreTags: $('score-tags'),
+  autoFollowupBox: $('auto-followup-box'),
+  autoFollowupStatus: $('auto-followup-status'),
+  autoFollowupBody: $('auto-followup-body'),
+  btnStartAutoFollowup: $('btn-start-auto-followup'),
   stepMarksList: $('step-marks-list'),
   diagStrength: $('diag-strength'),
   diagError: $('diag-error'),
@@ -155,7 +149,18 @@ const els = {
   finalAnswerBar: $('final-answer-bar'),
   similarFocusText: $('similar-focus-text'),
 
-  // Teacher: Students modal
+  // Admin: Teachers modal
+  teachersModal: $('teachers-modal'),
+  btnCloseTeachers: $('btn-close-teachers'),
+  btnDoneTeachers: $('btn-done-teachers'),
+  teacherNotice: $('teacher-notice'),
+  formAddTeacher: $('form-add-teacher'),
+  newTName: $('new-t-name'),
+  newTUser: $('new-t-user'),
+  newTPass: $('new-t-pass'),
+  teachersTbody: $('teachers-tbody'),
+
+  // Staff: Students modal
   studentsModal: $('students-modal'),
   btnCloseStudents: $('btn-close-students'),
   btnDoneStudents: $('btn-done-students'),
@@ -170,6 +175,7 @@ const els = {
   newStuName: $('new-stu-name'),
   newStuUser: $('new-stu-user'),
   newStuPass: $('new-stu-pass'),
+  stuFilterOwner: $('stu-filter-owner'),
   stuFilterClass: $('stu-filter-class'),
   stuSearchInput: $('stu-search-input'),
   btnBackupUsersDrive: $('btn-backup-users-drive'),
@@ -180,7 +186,7 @@ const els = {
   btnDownloadBulkCsv: $('btn-download-bulk-csv'),
   btnRunBulkImport: $('btn-run-bulk-import'),
 
-  // Teacher: Settings modal
+  // Admin: Settings modal
   settingsModal: $('settings-modal'),
   btnCloseSettings: $('btn-close-settings'),
   btnCancelSettings: $('btn-cancel-settings'),
@@ -200,7 +206,6 @@ const els = {
   cfgGdriveUrl: $('cfg-gdrive-url'),
   cfgGdriveSecret: $('cfg-gdrive-secret'),
   cfgGdriveAutoSync: $('cfg-gdrive-autosync'),
-  cfgGdriveImages: $('cfg-gdrive-images'),
   btnTestGdrive: $('btn-test-gdrive'),
   btnCopyGas: $('btn-copy-gas'),
   gdriveTestResult: $('gdrive-test-result'),
@@ -208,19 +213,21 @@ const els = {
   serverGeminiHint: $('server-gemini-hint'),
   serverOpenaiHint: $('server-openai-hint'),
 
-  // Teacher: Analytics modal
+  // Staff: Analytics modal
   analyticsModal: $('analytics-modal'),
   btnCloseAnalytics: $('btn-close-analytics'),
   btnDoneAnalytics: $('btn-done-analytics'),
+  analyticsScopeFilter: $('analytics-scope-filter'),
   analyticsClassFilter: $('analytics-class-filter'),
   analyticsStudentSearch: $('analytics-student-search'),
   btnSyncAllDrive: $('btn-sync-all-drive'),
   btnExportCsv: $('btn-export-csv'),
   analyticsSyncBanner: $('analytics-sync-banner'),
   kpiTotal: $('kpi-total'),
-  kpiStudents: $('kpi-students'),
   kpiAvg: $('kpi-avg'),
-  kpiPass: $('kpi-pass'),
+  kpiFull: $('kpi-full'),
+  kpiPartial: $('kpi-partial'),
+  kpiFollowup: $('kpi-followup'),
   analyticsErrorBars: $('analytics-error-bars'),
   analyticsTopicTbody: $('analytics-topic-tbody'),
   analyticsStudentTbody: $('analytics-student-tbody'),
@@ -236,9 +243,14 @@ const els = {
   pwdConfirm: $('pwd-confirm'),
   pwdMsg: $('pwd-msg'),
 
-  // History drawer
+  // 3-Tier History drawer
   historyDrawer: $('history-drawer'),
-  historyFilter: $('history-filter'),
+  historyTabs: $('history-tabs'),
+  hcountAll: $('hcount-all'),
+  hcountFollowup: $('hcount-followup'),
+  hcountPartial: $('hcount-partial'),
+  hcountFull: $('hcount-full'),
+  historyFilterDesc: $('history-filter-desc'),
   btnExportHistoryPdf: $('btn-export-history-pdf'),
   btnCloseHistory: $('btn-close-history'),
   btnDoneHistory: $('btn-done-history'),
@@ -248,7 +260,32 @@ const els = {
   printNotebook: $('print-notebook')
 };
 
-// ================= AUTH & API FETCH =================
+// ================= HELPERS =================
+function isAdminUser() {
+  return state.user?.role === 'admin';
+}
+
+function isStaffUser() {
+  return state.user?.role === 'admin' || state.user?.role === 'teacher';
+}
+
+function classifyMasteryClient(percentage) {
+  const pct = Number(percentage || 0);
+  if (pct >= 100) {
+    return { level: 'full', label: '完全正確（滿分）', short: '完全正確', cls: 'is-full', icon: '✓' };
+  }
+  if (pct >= 50) {
+    return { level: 'partial', label: '部分正確（50%–99%）', short: '部分正確', cls: 'is-partial', icon: '◐' };
+  }
+  return { level: 'followup', label: '需要跟進（<50%）', short: '需要跟進', cls: 'is-followup', icon: '⚠' };
+}
+
+function formatBytes(bytes = 0) {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
 async function parseJsonSafe(resp) {
   const text = await resp.text();
   try {
@@ -287,14 +324,13 @@ function loadUserHistory() {
 
 function persistUserHistory() {
   try {
-    localStorage.setItem(getHistoryStorageKey(), JSON.stringify(state.history.slice(0, 40)));
+    localStorage.setItem(getHistoryStorageKey(), JSON.stringify(state.history.slice(0, 80)));
   } catch {
-    // ignore
+    // ignore quota
   }
   els.historyCount.textContent = String(state.history.length);
 }
 
-// ================= KATEX & ESCAPE =================
 function renderMath(el) {
   if (!el) return;
   const doRender = () => {
@@ -345,7 +381,7 @@ function downloadBlob(blob, filename) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-// ================= LOGIN & ROLE UI =================
+// ================= LOGIN & 3-TIER ROLE UI =================
 function applyBrandName(schoolName) {
   state.schoolName = schoolName || '';
   const title = state.schoolName ? `${state.schoolName} · 數理閱卷室` : '數理閱卷室';
@@ -356,19 +392,19 @@ function applyBrandName(schoolName) {
 
 function setLoginRoleTab(role) {
   state.loginRole = role;
-  const isTeacher = role === 'teacher';
-  els.loginTabStudent.classList.toggle('is-active', !isTeacher);
-  els.loginTabStudent.setAttribute('aria-selected', String(!isTeacher));
-  els.loginTabTeacher.classList.toggle('is-active', isTeacher);
-  els.loginTabTeacher.setAttribute('aria-selected', String(isTeacher));
-  els.loginUserLabel.textContent = isTeacher
-    ? '教師登入帳號（預設：teacher）'
+  const isStaff = role === 'staff';
+  els.loginTabStudent.classList.toggle('is-active', !isStaff);
+  els.loginTabStudent.setAttribute('aria-selected', String(!isStaff));
+  els.loginTabStaff.classList.toggle('is-active', isStaff);
+  els.loginTabStaff.setAttribute('aria-selected', String(isStaff));
+  els.loginUserLabel.textContent = isStaff
+    ? '教師／管理員登入帳號（例：teacher 或 cyhui）'
     : '學生登入帳號（由老師派發，例：4a01）';
-  els.loginUsername.placeholder = isTeacher ? 'teacher' : '例如 4a01 或 demo';
-  els.btnLoginSubmit.textContent = isTeacher ? '登入教師管理工作台' : '登入開始練習';
-  els.loginHintBox.innerHTML = isTeacher
-    ? '教師可於 Render 環境變數自訂 <code>TEACHER_USERNAME</code> 及 <code>TEACHER_PASSWORD</code>（初次預設密碼為 <code>math2026</code>，登入後可於右上角更改）。'
-    : '如忘記密碼或未有學生帳號，請聯絡數學科老師重設或開立帳戶。';
+  els.loginUsername.placeholder = isStaff ? '輸入教師或管理員帳號' : '例如 4a01';
+  els.btnLoginSubmit.textContent = isStaff ? '登入教師／管理員工作台' : '登入開始練習';
+  els.loginHintBox.innerHTML = isStaff
+    ? '管理員可管理全部老師、學生及系統設定；數學科老師可直接以專屬帳號登入查看統計及開立學生帳戶。'
+    : '學生帳戶僅由數學科老師開立；如忘記密碼或未有帳號，請聯絡任教老師。';
   els.loginError.hidden = true;
 }
 
@@ -380,46 +416,58 @@ function applyAuthenticatedUI() {
     return;
   }
 
-  const isTeacher = u.role === 'teacher';
+  const admin = isAdminUser();
+  const staff = isStaffUser();
   els.loginScreen.hidden = true;
   els.appMain.hidden = false;
 
-  document.querySelectorAll('[data-teacher-only]').forEach(el => {
-    el.hidden = !isTeacher;
+  document.querySelectorAll('[data-admin-only]').forEach(el => {
+    el.hidden = !admin;
+  });
+  document.querySelectorAll('[data-staff-only]').forEach(el => {
+    el.hidden = !staff;
   });
 
-  els.userRoleChip.textContent = isTeacher ? '教師帳戶' : '學生帳戶';
-  els.userRoleChip.classList.toggle('is-teacher', isTeacher);
-  els.userIdentityText.textContent = isTeacher
-    ? `${u.studentName || '數學科老師'}`
-    : `${u.className || ''}${u.studentNo ? ` (${u.studentNo})` : ''} ${u.studentName || u.username}`;
+  els.userRoleChip.classList.remove('is-admin', 'is-teacher');
+  if (admin) {
+    els.userRoleChip.textContent = '管理員帳戶';
+    els.userRoleChip.classList.add('is-admin');
+    els.userIdentityText.textContent = u.studentName || '系統管理員';
+  } else if (u.role === 'teacher') {
+    els.userRoleChip.textContent = '教師帳戶';
+    els.userRoleChip.classList.add('is-teacher');
+    els.userIdentityText.textContent = u.studentName || u.username;
+  } else {
+    els.userRoleChip.textContent = '學生帳戶';
+    els.userIdentityText.textContent = `${u.className || ''}${u.studentNo ? ` (${u.studentNo})` : ''} ${u.studentName || u.username}`;
+  }
   els.userUsernameTag.textContent = `@${u.username}`;
 
-  els.studentAiStatus.hidden = isTeacher;
-  if (!isTeacher) {
-    els.studentAiStatus.className = `drive-sync-pill ${state.aiReady ? 'is-synced' : ''}`;
-    els.studentAiStatus.textContent = state.aiReady
-      ? '✓ AI 改卷服務已就緒'
-      : '示範模式（可使用「自對 Marking Scheme 計分」）';
+  els.nonadminAiStatus.hidden = admin;
+  if (!admin) {
+    els.nonadminAiStatus.className = `drive-sync-pill ${state.aiReady ? 'is-synced' : ''}`;
+    els.nonadminAiStatus.textContent = state.aiReady
+      ? '✓ AI 改卷與批量批改已就緒'
+      : '示範評分模式（待管理員設定 AI Key）';
   }
 
-  updateTeacherStatusBadges();
+  updateAdminStatusBadges();
   loadUserHistory();
   renderHistoryDrawer();
 
-  if (isTeacher) {
-    fetchTeacherServerStatus();
+  if (admin) {
+    fetchAdminServerStatus();
   }
 }
 
-function updateTeacherStatusBadges() {
-  if (!state.user || state.user.role !== 'teacher') return;
+function updateAdminStatusBadges() {
+  if (!isAdminUser()) return;
   const live = state.serverStatus
     ? (state.serverStatus.provider === 'openai' ? state.serverStatus.hasServerOpenaiKey : state.serverStatus.hasServerGeminiKey)
     : state.aiReady;
   const model = state.serverStatus
     ? (state.serverStatus.provider === 'openai' ? state.serverStatus.openaiModel : state.serverStatus.geminiModel)
-    : (state.aiModel || 'gemini-2.5-flash');
+    : (state.aiModel || 'gemini-3.5-flash-lite');
 
   els.btnOpenSettings.classList.toggle('is-live', Boolean(live));
   els.aiStatusText.textContent = live ? `⚙ 系統設定（${model}）` : '⚙ 系統設定（AI / Drive）';
@@ -431,7 +479,7 @@ function updateTeacherStatusBadges() {
     : '<span>學校 Google Drive：未連結 · 點此設定</span>';
 }
 
-async function fetchTeacherServerStatus() {
+async function fetchAdminServerStatus() {
   try {
     const resp = await apiFetch('/api/status');
     if (resp.ok) {
@@ -439,7 +487,7 @@ async function fetchTeacherServerStatus() {
       if (state.serverStatus.schoolName !== undefined) {
         applyBrandName(state.serverStatus.schoolName);
       }
-      updateTeacherStatusBadges();
+      updateAdminStatusBadges();
     }
   } catch {
     // ignore
@@ -489,18 +537,20 @@ function handleLogout(optionalMessage = '') {
   state.serverStatus = null;
   state.chain = [];
   state.activeChainIndex = -1;
+  state.activeFollowUpQuestion = null;
+  state.currentBatchItems = [];
   localStorage.removeItem(STORAGE_TOKEN_KEY);
 
-  // Close any open modals
-  [els.studentsModal, els.settingsModal, els.analyticsModal, els.passwordModal, els.historyDrawer].forEach(m => {
+  [els.teachersModal, els.studentsModal, els.settingsModal, els.analyticsModal, els.passwordModal, els.historyDrawer].forEach(m => {
     if (m) m.hidden = true;
   });
 
-  clearStudentInputs();
-  els.loginUsername.value = '';
-  els.loginPassword.value = '';
+  clearAllUploadsAndInputs();
+  renderFollowupQuestionBox();
   renderChainBar();
   showEmptyReport();
+  els.loginUsername.value = '';
+  els.loginPassword.value = '';
   applyAuthenticatedUI();
 
   if (optionalMessage) {
@@ -509,7 +559,7 @@ function handleLogout(optionalMessage = '') {
   }
 }
 
-// ================= IMAGE COMPRESSION =================
+// ================= FILE HANDLING (IMAGES + PDF) =================
 function compressImageFile(file, maxDim = 1080, quality = 0.72) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -539,392 +589,182 @@ function compressImageFile(file, maxDim = 1080, quality = 0.72) {
   });
 }
 
-async function handleImageFiles(fileList, targetKey) {
-  const files = Array.from(fileList || []).filter(f => f.type.startsWith('image/'));
+function readFileAsDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = () => reject(new Error('讀取檔案失敗'));
+    reader.readAsDataURL(file);
+  });
+}
+
+async function prepareUploadedFiles(fileList, targetArray, maxCount, errorEl) {
+  if (errorEl) errorEl.hidden = true;
+  const files = Array.from(fileList || []).filter(
+    f => f.type.startsWith('image/') || f.type === 'application/pdf' || f.name.toLowerCase().endsWith('.pdf')
+  );
   if (!files.length) return;
-  const arr = targetKey === 'question' ? state.questionImages : state.answerImages;
+
   for (const file of files) {
-    if (arr.length >= 4) break;
-    try {
-      const dataUrl = await compressImageFile(file);
-      arr.push(dataUrl);
-    } catch {
-      // skip
+    if (targetArray.length >= maxCount) break;
+    const isPdf = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
+    if (isPdf) {
+      if (file.size > 3.2 * 1024 * 1024) {
+        if (errorEl) {
+          errorEl.hidden = false;
+          errorEl.textContent = `檔案「${file.name}」大小為 ${formatBytes(file.size)}，超出免費伺服器單次上限（3.2 MB）。建議先壓縮 PDF 或改用手機拍多張相片批量上載。`;
+        }
+        continue;
+      }
+      try {
+        const dataUrl = await readFileAsDataUrl(file);
+        targetArray.push({ name: file.name, mimeType: 'application/pdf', size: file.size, dataUrl });
+      } catch {
+        // skip
+      }
+    } else {
+      try {
+        const dataUrl = await compressImageFile(file);
+        const approxBytes = Math.round((dataUrl.length * 3) / 4);
+        targetArray.push({ name: file.name || '手寫相片.jpg', mimeType: 'image/jpeg', size: approxBytes, dataUrl });
+      } catch {
+        // skip
+      }
     }
   }
-  renderThumbnails(targetKey);
 }
 
-function renderThumbnails(targetKey) {
-  const arr = targetKey === 'question' ? state.questionImages : state.answerImages;
-  const container = targetKey === 'question' ? els.thumbsQuestion : els.thumbsAnswer;
-  container.innerHTML = '';
-  arr.forEach((src, idx) => {
+function renderSingleThumbs() {
+  els.thumbsAnswer.innerHTML = '';
+  state.singleFiles.forEach((f, idx) => {
     const item = document.createElement('div');
     item.className = 'thumb-item';
-    item.innerHTML = `<img src="${src}" alt="上傳圖片 ${idx + 1}" /><button type="button" class="thumb-remove" aria-label="移除圖片">&times;</button>`;
+    if (f.mimeType === 'application/pdf') {
+      item.innerHTML = `<div class="thumb-pdf">PDF<br/>${escapeHtml(f.name.slice(0, 14))}</div><button type="button" class="thumb-remove" aria-label="移除檔案">&times;</button>`;
+    } else {
+      item.innerHTML = `<img src="${f.dataUrl}" alt="上傳相片 ${idx + 1}" /><button type="button" class="thumb-remove" aria-label="移除圖片">&times;</button>`;
+    }
     item.querySelector('.thumb-remove').addEventListener('click', () => {
-      arr.splice(idx, 1);
-      renderThumbnails(targetKey);
+      state.singleFiles.splice(idx, 1);
+      renderSingleThumbs();
     });
-    container.appendChild(item);
+    els.thumbsAnswer.appendChild(item);
   });
 }
 
-// ================= CURRICULUM & QUESTION RENDERING =================
-function populateCustomTopicSelect() {
-  const junior = CURRICULUM_TOPICS.filter(t => t.level === 'junior');
-  const senior = CURRICULUM_TOPICS.filter(t => t.level === 'senior');
-  els.customTopic.innerHTML = `
-    <option value="">自動由 AI 辨識課題</option>
-    <optgroup label="高中 HKDSE 必修部分（中四至中六）">
-      ${senior.map(t => `<option value="${t.id}">${escapeHtml(t.name)}</option>`).join('')}
-    </optgroup>
-    <optgroup label="初中必修部分（中一至中三）">
-      ${junior.map(t => `<option value="${t.id}">${escapeHtml(t.name)}</option>`).join('')}
-    </optgroup>
-  `;
-}
-
-function renderSampleQuestionList() {
-  const filtered = SAMPLE_QUESTIONS.filter(q => {
-    const okLevel = state.filterLevel === 'all' || q.level === state.filterLevel;
-    const okStrand = state.filterStrand === 'all' || q.strand === state.filterStrand;
-    return okLevel && okStrand;
-  });
-
-  if (!filtered.length) {
-    els.sampleList.innerHTML = '<div style="padding:14px; font-size:13px; color:var(--ink-muted); text-align:center;">此篩選條件下暫無示範題，可切換至「自訂／影相任意題」輸入任何題目。</div>';
-    return;
-  }
-
-  els.sampleList.innerHTML = filtered
-    .map(q => {
-      const selected = state.mode === 'bank' && state.selectedSampleId === q.id;
-      return `
-        <button type="button" class="q-item ${selected ? 'is-selected' : ''}" data-qid="${q.id}" role="option" aria-selected="${selected}">
-          <div class="q-item-main">
-            <div class="q-item-title">${escapeHtml(q.title)}</div>
-            <div class="q-item-meta">${escapeHtml(getTopicLabel(q.topicId))}</div>
-          </div>
-          <span class="q-item-marks">${q.marks} 分</span>
-        </button>
-      `;
-    })
-    .join('');
-
-  els.sampleList.querySelectorAll('.q-item').forEach(btn => {
-    btn.addEventListener('click', () => {
-      const q = SAMPLE_QUESTIONS.find(item => item.id === btn.dataset.qid);
-      if (!q) return;
-      state.selectedSampleId = q.id;
-      state.mode = 'bank';
-      state.activeQuestion = { ...q };
-      state.chain = [];
-      state.activeChainIndex = -1;
-      clearStudentInputs();
-      renderChainBar();
-      renderSampleQuestionList();
-      renderActiveQuestionCard();
-      rebuildSelfCheckPanel();
-      showEmptyReport();
+function renderBatchFileList() {
+  els.batchFileList.innerHTML = '';
+  state.batchFiles.forEach((f, idx) => {
+    const isPdf = f.mimeType === 'application/pdf';
+    const row = document.createElement('div');
+    row.className = 'batch-file-row';
+    row.innerHTML = `
+      <div class="batch-file-info">
+        <span class="batch-file-badge ${isPdf ? 'is-pdf' : ''}">${isPdf ? 'PDF' : 'IMG'}</span>
+        <span class="batch-file-name">${escapeHtml(f.name)}</span>
+      </div>
+      <div style="display:flex; align-items:center; gap:8px;">
+        <span class="batch-file-size">${formatBytes(f.size)}</span>
+        <button type="button" class="btn-xs is-danger" aria-label="移除檔案">移除</button>
+      </div>
+    `;
+    row.querySelector('button').addEventListener('click', () => {
+      state.batchFiles.splice(idx, 1);
+      renderBatchFileList();
     });
+    els.batchFileList.appendChild(row);
   });
 }
 
-function renderActiveQuestionCard() {
-  if (state.mode === 'custom' || !state.activeQuestion) {
-    els.activeQuestionBox.hidden = true;
-    return;
-  }
-
-  const q = state.activeQuestion;
-  els.activeQuestionBox.hidden = false;
-
-  const tags = [];
-  if (q.isGenerated) {
-    tags.push(`<span class="meta-tag is-generated">類題練習 · ${escapeHtml(q.difficultyLabel || '同級類題')}</span>`);
-  }
-  if (q.verified) {
-    tags.push(`<span class="meta-tag is-verified">已雙重驗算 ✓</span>`);
-  }
-  tags.push(`<span class="meta-tag">${escapeHtml(q.topicName || getTopicLabel(q.topicId))}</span>`);
-  tags.push(`<span class="meta-tag">滿分 ${q.marks || 5} 分</span>`);
-  els.activeQMeta.innerHTML = tags.join('');
-
-  els.activeQPrompt.textContent = q.prompt || '';
-  renderMath(els.activeQPrompt);
-
-  if (q.targetWeakness) {
-    els.activeQWeakness.hidden = false;
-    els.activeQWeakness.textContent = `本題重點針對：${q.targetWeakness}`;
-  } else {
-    els.activeQWeakness.hidden = true;
-  }
-
-  if (q.hints) {
-    els.activeQHintWrap.hidden = false;
-    els.activeQHintContent.hidden = true;
-    els.btnToggleHint.textContent = '顯示解題提示';
-    els.activeQHintContent.textContent = q.hints;
-    renderMath(els.activeQHintContent);
-  } else {
-    els.activeQHintWrap.hidden = true;
-  }
-}
-
-function setMode(nextMode) {
-  state.mode = nextMode;
-  const isCustom = nextMode === 'custom';
-  els.tabBank.classList.toggle('is-active', !isCustom);
-  els.tabBank.setAttribute('aria-selected', String(!isCustom));
-  els.tabCustom.classList.toggle('is-active', isCustom);
-  els.tabCustom.setAttribute('aria-selected', String(isCustom));
-  els.panelBank.hidden = isCustom;
-  els.panelCustom.hidden = !isCustom;
-  renderActiveQuestionCard();
-  rebuildSelfCheckPanel();
-}
-
-function setGradingMode(next) {
-  state.gradingMode = next;
-  const isSelf = next === 'self';
-  els.tabGradeAi.classList.toggle('is-active', !isSelf);
-  els.tabGradeAi.setAttribute('aria-selected', String(!isSelf));
-  els.tabGradeSelf.classList.toggle('is-active', isSelf);
-  els.tabGradeSelf.setAttribute('aria-selected', String(isSelf));
-  els.panelGradeAi.hidden = isSelf;
-  els.panelGradeSelf.hidden = !isSelf;
-  if (isSelf) rebuildSelfCheckPanel();
-}
-
-function clearStudentInputs() {
+// Requirement 3: Always clear uploaded photos/PDFs after grading completes (do not retain photos)
+function clearSingleUploadsAndInputs() {
+  state.singleFiles = [];
+  els.inputAnswerFiles.value = '';
   els.studentSteps.value = '';
   els.studentFinalAnswer.value = '';
-  els.selfReflection.value = '';
-  state.answerImages = [];
-  state.selfChecked = new Set();
-  state.selfErrorTags = new Set();
-  renderThumbnails('answer');
+  renderSingleThumbs();
   els.submitError.hidden = true;
 }
 
-// ================= SELF-CHECK MARKING SCHEME =================
-function getEffectiveQuestionForSelfCheck() {
-  if (state.mode === 'custom') {
-    const topicId = els.customTopic.value;
-    return {
-      title: '自訂數學題目',
-      topicId,
-      topicName: topicId ? getTopicLabel(topicId) : '中學數學（必修部分）',
-      marks: Number(els.customMarks.value) || 5,
-      prompt: els.customQuestionText.value.trim() || '（自訂題目）',
-      markingScheme: els.customMarkingScheme.value.trim(),
-      workedSolution: els.customMarkingScheme.value.trim() || '請對照老師提供或教科書的標準步驟逐項核對。',
-      finalAnswer: ''
-    };
-  }
-  return state.activeQuestion;
+function clearBatchUploads() {
+  state.batchFiles = [];
+  els.inputBatchFiles.value = '';
+  renderBatchFileList();
+  els.batchError.hidden = true;
 }
 
-function rebuildSelfCheckPanel() {
-  const q = getEffectiveQuestionForSelfCheck();
-  state.selfRubricItems = parseRubricItems(q);
-  state.selfChecked = new Set();
-  state.selfErrorTags = new Set();
-
-  els.selfRefSolution.textContent = q.workedSolution || q.markingScheme || '（如屬自訂題目，可於上方「進階選項」貼入 Marking Scheme）';
-  els.selfRefAnswer.textContent = q.finalAnswer ? `標準答案：${q.finalAnswer}` : '請核對每一步 M 分（方法分）與 A 分（答案分）';
-
-  els.selfRubricList.innerHTML = state.selfRubricItems
-    .map((item, idx) => `<label class="rubric-check-item" data-ridx="${idx}"><input type="checkbox" data-ridx="${idx}" /><div class="rubric-crit-text"><span class="rubric-part-tag">${escapeHtml(item.part)}</span>${escapeHtml(item.criterion)}</div><span class="step-mark-badge">${escapeHtml(item.markType)}</span></label>`)
-    .join('');
-
-  els.selfRubricList.querySelectorAll('input[type="checkbox"]').forEach(cb => {
-    cb.addEventListener('change', () => {
-      const idx = Number(cb.dataset.ridx);
-      const row = cb.closest('.rubric-check-item');
-      if (cb.checked) {
-        state.selfChecked.add(idx);
-        row?.classList.add('is-checked');
-      } else {
-        state.selfChecked.delete(idx);
-        row?.classList.remove('is-checked');
-      }
-      updateSelfScoreLive();
-    });
-  });
-
-  els.selfErrorTags.innerHTML = ERROR_TAG_OPTIONS.map(
-    tag => `<button type="button" class="tag-toggle-btn" data-etag="${escapeHtml(tag)}">${escapeHtml(tag)}</button>`
-  ).join('');
-  els.selfErrorTags.querySelectorAll('.tag-toggle-btn').forEach(btn => {
-    btn.addEventListener('click', () => {
-      const tag = btn.dataset.etag;
-      if (state.selfErrorTags.has(tag)) {
-        state.selfErrorTags.delete(tag);
-        btn.classList.remove('is-selected');
-      } else {
-        state.selfErrorTags.add(tag);
-        btn.classList.add('is-selected');
-      }
-    });
-  });
-
-  updateSelfScoreLive();
-  renderMath(els.panelGradeSelf);
+function clearAllUploadsAndInputs() {
+  clearSingleUploadsAndInputs();
+  clearBatchUploads();
 }
 
-function updateSelfScoreLive() {
-  const totalPossible = state.selfRubricItems.reduce((s, it) => s + Number(it.marks || 1), 0) || 5;
-  let earned = 0;
-  state.selfRubricItems.forEach((it, idx) => {
-    if (state.selfChecked.has(idx)) earned += Number(it.marks || 1);
-  });
-  const pct = Math.round((earned / totalPossible) * 100);
-  els.selfScoreLive.textContent = `${earned} / ${totalPossible} 分 (${pct}%)`;
+// ================= GRADING TABS & FOLLOW-UP QUESTION BOX =================
+function setGradingTab(tab) {
+  state.gradingTab = tab;
+  const isBatch = tab === 'batch';
+  els.tabModeSingle.classList.toggle('is-active', !isBatch);
+  els.tabModeSingle.setAttribute('aria-selected', String(!isBatch));
+  els.tabModeBatch.classList.toggle('is-active', isBatch);
+  els.tabModeBatch.setAttribute('aria-selected', String(isBatch));
+  els.panelModeSingle.hidden = isBatch;
+  els.panelModeBatch.hidden = !isBatch;
 }
 
-async function handleSelfCheckSubmit() {
-  const q = getEffectiveQuestionForSelfCheck();
-  const totalPossible = state.selfRubricItems.reduce((s, it) => s + Number(it.marks || 1), 0) || Number(q.marks) || 5;
-  let scoreEarned = 0;
-  const missedCriteria = [];
-
-  const stepMarks = state.selfRubricItems.map((it, idx) => {
-    const ok = state.selfChecked.has(idx);
-    const marks = Number(it.marks || 1);
-    if (ok) scoreEarned += marks;
-    else missedCriteria.push(`${it.part} ${it.criterion}`);
-    return {
-      part: it.part,
-      criterion: it.criterion,
-      markType: it.markType,
-      marksPossible: marks,
-      marksAwarded: ok ? marks : 0,
-      awarded: ok,
-      studentLine: ok ? '學生自核：已做到此步驟' : '學生自核：未做到或出錯',
-      comment: ok ? '已取得此項分數' : '建議重溫此步驟並做一題類似題目鞏固'
-    };
-  });
-
-  const percentage = Math.round((scoreEarned / totalPossible) * 100);
-  const errorTags = Array.from(state.selfErrorTags);
-  const reflection = els.selfReflection.value.trim();
-
-  const result = {
-    mode: 'self-check',
-    gradingMethod: '學生自對計分',
-    gradedBy: '學生自對 Marking Scheme 勾選計分',
-    detectedQuestion: q.prompt,
-    detectedTopic: q.topicName || getTopicLabel(q.topicId),
-    maxMarks: totalPossible,
-    scoreEarned,
-    percentage,
-    stepMarks,
-    errorTags,
-    strengths: scoreEarned > 0
-      ? `已完成自我核對，成功掌握 ${stepMarks.filter(s => s.awarded).length} / ${stepMarks.length} 個關鍵得分點。`
-      : '誠實核對得分點係進步嘅第一步，建議先細閱標準步驟再試一題較淺嘅類題！',
-    errorDiagnosis: missedCriteria.length > 0
-      ? `${reflection ? `自我筆記：${reflection}\n` : ''}漏分位置：${missedCriteria.slice(0, 2).join('；')}`
-      : (reflection ? `全部得分點均已掌握！自我筆記：${reflection}` : '全部 M/A 得分點均已掌握，表現出色！'),
-    workedSolution: q.workedSolution || q.markingScheme || '',
-    finalAnswer: q.finalAnswer || '',
-    nextPracticeFocus: errorTags.length > 0
-      ? `重點改善「${errorTags.join('、')}」，重做同類型題目驗證`
-      : (missedCriteria[0] ? `重點補強：${missedCriteria[0].slice(0, 48)}` : '挑戰進階變形題以鞏固滿分水平')
-  };
-
-  await finalizeGradedAttempt({
-    resolvedQuestion: { ...q, marks: totalPossible },
-    result,
-    gradingMethod: '學生自對計分',
-    images: []
-  });
-}
-
-// ================= RECORD SAVING & GOOGLE DRIVE SYNC =================
-async function finalizeGradedAttempt({ resolvedQuestion, result, gradingMethod, images = [] }) {
-  if (state.chain.length === 0) {
-    state.chain = [{ label: '原題', question: resolvedQuestion, result, driveSynced: false }];
-    state.activeChainIndex = 0;
-  } else if (state.activeChainIndex >= 0 && state.chain[state.activeChainIndex]) {
-    state.chain[state.activeChainIndex].question = resolvedQuestion;
-    state.chain[state.activeChainIndex].result = result;
-  }
-
-  const currentRoundLabel = state.chain[state.activeChainIndex]?.label || '原題';
-
-  renderChainBar();
-  renderGradingReport(result, null);
-
-  const histEntry = {
-    id: `rec-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-    createdAt: new Date().toISOString(),
-    roundLabel: currentRoundLabel,
-    gradingMethod,
-    question: resolvedQuestion,
-    result
-  };
-  state.history.unshift(histEntry);
-  persistUserHistory();
-  renderHistoryDrawer();
-
-  try {
-    const resp = await apiFetch('/api/records', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        id: histEntry.id,
-        createdAt: histEntry.createdAt,
-        topicName: result.detectedTopic || resolvedQuestion.topicName || getTopicLabel(resolvedQuestion.topicId),
-        questionTitle: resolvedQuestion.title || result.detectedTopic || '數學練習',
-        roundLabel: currentRoundLabel,
-        gradingMethod,
-        scoreEarned: result.scoreEarned,
-        maxMarks: result.maxMarks,
-        percentage: result.percentage,
-        errorTags: result.errorTags || [],
-        errorDiagnosis: result.errorDiagnosis || '',
-        nextPracticeFocus: result.nextPracticeFocus || '',
-        questionSnippet: String(resolvedQuestion.prompt || '').replace(/\$/g, '').slice(0, 180),
-        images
-      })
-    });
-    const saved = await parseJsonSafe(resp);
-    if (saved.ok && state.chain[state.activeChainIndex]) {
-      state.chain[state.activeChainIndex].driveSynced = Boolean(saved.driveSync?.ok);
-      updateReportDriveBadge(saved.driveSync);
-    }
-  } catch {
-    updateReportDriveBadge({ ok: false, error: '已保存於個人錯題本' });
-  }
-}
-
-function updateReportDriveBadge(driveSync) {
-  const isTeacher = state.user?.role === 'teacher';
-  if (!driveSync) {
-    els.reportDriveBadge.className = 'drive-sync-pill';
-    els.reportDriveBadge.textContent = '正在儲存練習紀錄...';
+function renderFollowupQuestionBox() {
+  const q = state.activeFollowUpQuestion;
+  if (!q) {
+    els.followupQuestionBox.hidden = true;
     return;
   }
-  if (driveSync.ok) {
-    els.reportDriveBadge.className = 'drive-sync-pill is-synced';
-    els.reportDriveBadge.textContent = isTeacher
-      ? `✓ 已自動同步至學校 Google Drive${driveSync.spreadsheetName ? `（${driveSync.spreadsheetName}）` : ''}`
-      : '✓ 成績已自動上傳至老師紀錄';
-  } else if (driveSync.skipped) {
-    els.reportDriveBadge.className = 'drive-sync-pill';
-    els.reportDriveBadge.textContent = isTeacher
-      ? '✓ 已記入伺服器統計（可於設定連結學校 Google Drive）'
-      : '✓ 成績已記錄至個人練習檔案';
+  els.followupQuestionBox.hidden = false;
+
+  const tags = [
+    `<span class="meta-tag is-generated">跟進類似題 · ${escapeHtml(q.difficultyLabel || '即時跟進')}</span>`
+  ];
+  if (q.verified) tags.push(`<span class="meta-tag is-verified">已雙重驗算 ✓</span>`);
+  if (q.topicName) tags.push(`<span class="meta-tag">${escapeHtml(q.topicName)}</span>`);
+  if (q.marks) tags.push(`<span class="meta-tag">滿分 ${q.marks} 分</span>`);
+  els.followupQMeta.innerHTML = tags.join('');
+
+  els.followupQPrompt.textContent = q.prompt || '';
+  renderMath(els.followupQPrompt);
+
+  if (q.targetWeakness) {
+    els.followupQWeakness.hidden = false;
+    els.followupQWeakness.textContent = `針對弱點補強：${q.targetWeakness}`;
   } else {
-    els.reportDriveBadge.className = 'drive-sync-pill';
-    els.reportDriveBadge.textContent = isTeacher
-      ? `✓ 已記入伺服器統計（Drive 暫未同步：${String(driveSync.error || '').slice(0, 40)}）`
-      : '✓ 成績已記錄至個人練習檔案';
+    els.followupQWeakness.hidden = true;
   }
+
+  if (q.hints) {
+    els.followupQHintWrap.hidden = false;
+    els.followupQHintContent.hidden = true;
+    els.btnToggleHint.textContent = '顯示解題提示';
+    els.followupQHintContent.textContent = q.hints;
+    renderMath(els.followupQHintContent);
+  } else {
+    els.followupQHintWrap.hidden = true;
+  }
+}
+
+function startPracticingFollowUpQuestion(followUpQ, sourceQuestion = null, sourceResult = null) {
+  if (!followUpQ || !followUpQ.prompt) return;
+  const newQ = { ...followUpQ, isGenerated: true };
+
+  if (state.chain.length === 0 && sourceQuestion && sourceResult) {
+    state.chain = [{ label: '原題', question: sourceQuestion, result: sourceResult, driveSynced: false }];
+  }
+  state.chain.push({ label: `跟進類題 #${state.chain.length}`, question: newQ, result: null, driveSynced: false });
+  state.activeChainIndex = state.chain.length - 1;
+  state.activeFollowUpQuestion = newQ;
+  state.currentBatchItems = [];
+
+  setGradingTab('single');
+  clearSingleUploadsAndInputs();
+  renderFollowupQuestionBox();
+  renderChainBar();
+  showEmptyReport();
+  els.followupQuestionBox.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 }
 
 // ================= PRACTICE CHAIN BAR =================
@@ -947,59 +787,189 @@ function renderChainBar() {
     const btn = document.createElement('button');
     btn.type = 'button';
     const isActive = idx === state.activeChainIndex;
-    const isPassed = node.result && node.result.percentage >= 80;
-    btn.className = `chain-node ${isActive ? 'is-active' : ''} ${isPassed ? 'is-passed' : ''}`;
+    const isFull = node.result && Number(node.result.percentage) >= 100;
+    btn.className = `chain-node ${isActive ? 'is-active' : ''} ${isFull ? 'is-passed' : ''}`;
     const scoreBadge = node.result
       ? `<span class="node-score">${node.result.scoreEarned}/${node.result.maxMarks}</span>`
       : `<span class="node-score">作答中</span>`;
     btn.innerHTML = `<span>${escapeHtml(node.label)}</span>${scoreBadge}`;
     btn.addEventListener('click', () => {
       state.activeChainIndex = idx;
-      state.mode = node.question.isGenerated ? 'generated' : 'bank';
-      state.activeQuestion = node.question;
-      els.tabBank.classList.add('is-active');
-      els.tabCustom.classList.remove('is-active');
-      els.panelBank.hidden = node.question.isGenerated;
-      els.panelCustom.hidden = true;
-      renderActiveQuestionCard();
-      rebuildSelfCheckPanel();
+      state.activeFollowUpQuestion = node.question?.isGenerated ? node.question : null;
+      state.currentBatchItems = [];
+      renderFollowupQuestionBox();
       renderChainBar();
-      if (node.result) renderGradingReport(node.result, { ok: node.driveSynced, skipped: !node.driveSynced });
-      else showEmptyReport();
+      if (node.result) {
+        renderGradingReport(node.result, { ok: node.driveSynced, skipped: !node.driveSynced }, node.question);
+      } else {
+        showEmptyReport();
+      }
     });
     els.chainNodes.appendChild(btn);
   });
 }
 
-// ================= GRADING REPORT =================
+// ================= REPORT & AUTO FOLLOW-UP RENDERING =================
 function showEmptyReport() {
   els.reportEmpty.hidden = false;
   els.reportLoading.hidden = true;
   els.reportResult.hidden = true;
 }
 
-function showLoadingReport(message) {
+function showLoadingReport(title, subtitle = '正在判斷題目分數、核對 M/A 步驟分及檢查掌握程度') {
   els.reportEmpty.hidden = true;
   els.reportLoading.hidden = false;
   els.reportResult.hidden = true;
-  els.reportLoadingText.textContent = message;
+  els.reportLoadingText.textContent = title;
+  els.reportLoadingSub.textContent = subtitle;
 }
 
-function renderGradingReport(result, driveSync = null) {
+function updateReportDriveBadge(driveSync) {
+  const admin = isAdminUser();
+  if (!driveSync) {
+    els.reportDriveBadge.className = 'drive-sync-pill';
+    els.reportDriveBadge.textContent = '正在儲存練習紀錄...';
+    return;
+  }
+  if (driveSync.ok) {
+    els.reportDriveBadge.className = 'drive-sync-pill is-synced';
+    els.reportDriveBadge.textContent = admin
+      ? `✓ 已自動同步至學校 Google Drive${driveSync.spreadsheetName ? `（${driveSync.spreadsheetName}）` : ''}`
+      : '✓ 成績已自動上傳並分類保存（相片已清除）';
+  } else {
+    els.reportDriveBadge.className = 'drive-sync-pill';
+    els.reportDriveBadge.textContent = admin
+      ? '✓ 已記入系統統計（可於設定連結學校 Google Drive）'
+      : '✓ 成績已分類保存於錯題本（相片已清除）';
+  }
+}
+
+function renderBatchSummaryBar() {
+  if (!state.currentBatchItems || state.currentBatchItems.length <= 1) {
+    els.batchSummaryBox.hidden = true;
+    return;
+  }
+  els.batchSummaryBox.hidden = false;
+  const items = state.currentBatchItems;
+  let fullC = 0, partC = 0, followC = 0;
+  for (const it of items) {
+    const m = classifyMasteryClient(it.result.percentage);
+    if (m.level === 'full') fullC++;
+    else if (m.level === 'partial') partC++;
+    else followC++;
+  }
+
+  els.batchSummaryTitle.textContent = `批量批改完成（共 ${items.length} 題）· 點擊切換檢視每題報告`;
+  els.batchSummaryCounts.innerHTML = `
+    <span class="mastery-pill is-full">✓ 完全正確 ${fullC}</span>
+    <span class="mastery-pill is-partial">◐ 部分正確 ${partC}</span>
+    <span class="mastery-pill is-followup">⚠ 需要跟進 ${followC}</span>
+  `;
+
+  els.batchQTabs.innerHTML = items
+    .map((it, idx) => {
+      const m = classifyMasteryClient(it.result.percentage);
+      const active = idx === state.activeBatchIndex;
+      const lbl = it.result.questionLabel || `第 ${idx + 1} 題`;
+      return `
+        <button type="button" class="batch-q-tab ${active ? 'is-active' : ''}" data-bidx="${idx}">
+          <span class="batch-q-dot ${m.cls}"></span>
+          <span>${escapeHtml(lbl)}</span>
+          <span style="font-family:var(--font-mono); font-size:11.5px;">${it.result.scoreEarned}/${it.result.maxMarks}</span>
+        </button>
+      `;
+    })
+    .join('');
+
+  els.batchQTabs.querySelectorAll('.batch-q-tab').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const idx = Number(btn.dataset.bidx);
+      state.activeBatchIndex = idx;
+      const picked = state.currentBatchItems[idx];
+      if (!picked) return;
+      renderBatchSummaryBar();
+      renderGradingReport(picked.result, { ok: picked.driveSynced, skipped: !picked.driveSynced }, picked.question);
+    });
+  });
+}
+
+// Requirement 7: Automatically trigger & render immediate similar follow-up question when < 50%
+async function ensureAutoFollowUpForResult(result, resolvedQuestion) {
+  const pct = Number(result.percentage || 0);
+  if (pct >= 50) {
+    els.autoFollowupBox.hidden = true;
+    return;
+  }
+
+  els.autoFollowupBox.hidden = false;
+
+  const displayFollowUp = fq => {
+    els.autoFollowupStatus.textContent = fq.verified ? '已即時生成並雙重驗算 ✓' : '已即時生成 ✓';
+    els.autoFollowupBody.textContent = fq.prompt || '';
+    els.btnStartAutoFollowup.hidden = false;
+    els.btnStartAutoFollowup.onclick = () => startPracticingFollowUpQuestion(fq, resolvedQuestion, result);
+    renderMath(els.autoFollowupBox);
+  };
+
+  if (result.followUpQuestion && result.followUpQuestion.prompt) {
+    displayFollowUp(result.followUpQuestion);
+    return;
+  }
+
+  // Trigger immediate background generation via /api/generate-similar
+  els.autoFollowupStatus.textContent = '即時生成類似跟進題中...';
+  els.autoFollowupBody.innerHTML = '<div style="display:flex; align-items:center; gap:8px; color:var(--ink-secondary);"><span class="spinner is-dark" style="width:16px; height:16px;"></span><span>系統偵測到此題低於 50%（需要跟進），正在即時生成類似題目...</span></div>';
+  els.btnStartAutoFollowup.hidden = true;
+
+  try {
+    const resp = await apiFetch('/api/generate-similar', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        originalQuestion: resolvedQuestion?.prompt || result.detectedQuestion || result.detectedTopic || '中學數學題',
+        topicName: result.detectedTopic || resolvedQuestion?.topicName || '中學數學（必修部分）',
+        maxMarks: result.maxMarks || 5,
+        language: els.optLang.value || 'zh',
+        difficultyMode: 'same',
+        errorDiagnosis: result.errorDiagnosis || '',
+        nextPracticeFocus: result.nextPracticeFocus || '',
+        previousGeneratedPrompts: state.chain.map(n => n.question?.prompt).filter(Boolean)
+      })
+    });
+    const data = await parseJsonSafe(resp);
+    if (!resp.ok || !data.ok || !data.question) {
+      throw new Error(data.error || '生成類似題失敗');
+    }
+    const fq = {
+      ...data.question,
+      isGenerated: true,
+      verified: Boolean(data.verified)
+    };
+    result.followUpQuestion = fq;
+    persistUserHistory();
+    displayFollowUp(fq);
+  } catch (err) {
+    els.autoFollowupStatus.textContent = '生成失敗，可按下方手動按鈕重試';
+    els.autoFollowupBody.textContent = err.message || '暫時未能自動生成跟進題，請按下方「同級類題」按鈕重試。';
+  }
+}
+
+function renderGradingReport(result, driveSync = null, resolvedQuestion = null) {
   els.reportEmpty.hidden = true;
   els.reportLoading.hidden = true;
   els.reportResult.hidden = false;
+  renderBatchSummaryBar();
   if (driveSync !== undefined) updateReportDriveBadge(driveSync);
 
-  const isTeacher = state.user?.role === 'teacher';
+  const admin = isAdminUser();
   if (result.aiWarning) {
     els.reportNotice.hidden = false;
-    els.reportNotice.innerHTML = `<span>${escapeHtml(result.aiWarning)}</span>${isTeacher ? '<button type="button" class="notice-link" id="inline-open-settings">檢查 AI 設定</button>' : ''}`;
+    els.reportNotice.innerHTML = `<span>${escapeHtml(result.aiWarning)}</span>${admin ? '<button type="button" class="notice-link" id="inline-open-settings">檢查 AI 設定</button>' : ''}`;
   } else if (result.mode === 'demo-fallback') {
     els.reportNotice.hidden = false;
-    els.reportNotice.innerHTML = isTeacher
-      ? '<span>目前為<strong>示範評分模式</strong>。請於教師系統設定填入 Gemini API Key 啟用手寫視覺逐行改卷。</span><button type="button" class="notice-link" id="inline-open-settings">立即設定</button>'
-      : '<span>目前老師尚未啟用 AI 讀圖模式，系統以示範核對模式計分；你亦可使用左側「學生自對 Marking Scheme 計分」逐項核對！</span>';
+    els.reportNotice.innerHTML = admin
+      ? '<span>目前為<strong>示範評分模式</strong>。請於管理員「系統設定」填入 Gemini API Key 啟用真實 AI 視覺改卷。</span><button type="button" class="notice-link" id="inline-open-settings">立即設定</button>'
+      : '<span>目前系統尚未設定 AI API Key，以示範模式展示流程；請聯絡系統管理員設定 Gemini API Key。</span>';
   } else {
     els.reportNotice.hidden = true;
   }
@@ -1008,18 +978,31 @@ function renderGradingReport(result, driveSync = null) {
   if (inlineSettingsBtn) inlineSettingsBtn.addEventListener('click', () => openSettingsModal('ai'));
 
   const pct = Math.max(0, Math.min(100, Number(result.percentage || 0)));
+  const mastery = classifyMasteryClient(pct);
   const offset = (2 * Math.PI * 35) * (1 - pct / 100);
   els.scoreRingFg.style.strokeDashoffset = String(offset);
   els.scoreRingFg.classList.remove('is-high', 'is-mid', 'is-low');
-  els.scoreRingFg.classList.add(pct >= 80 ? 'is-high' : pct >= 50 ? 'is-mid' : 'is-low');
+  els.scoreRingFg.classList.add(mastery.level === 'full' ? 'is-high' : mastery.level === 'partial' ? 'is-mid' : 'is-low');
 
   els.scorePctText.textContent = `${pct}%`;
   els.scoreFraction.textContent = `${result.scoreEarned} / ${result.maxMarks} 分`;
-  els.scoreCaption.textContent = `${result.detectedTopic || '中學數學（必修部分）'} · ${result.gradedBy || 'AI 閱卷引擎'}`;
+
+  els.scoreMasteryPill.className = `mastery-pill ${mastery.cls}`;
+  els.scoreMasteryPill.textContent = `${mastery.icon} ${mastery.label}`;
+
+  if (result.markSource) {
+    els.scoreMarkSource.hidden = false;
+    els.scoreMarkSource.textContent = result.markSource;
+  } else {
+    els.scoreMarkSource.hidden = true;
+  }
+
+  const qPrefix = result.questionLabel ? `${result.questionLabel} · ` : '';
+  els.scoreCaption.textContent = `${qPrefix}${result.detectedTopic || '中學數學（必修部分）'} · ${result.gradedBy || 'AI 閱卷引擎'}`;
 
   const tags = Array.isArray(result.errorTags) ? result.errorTags : [];
-  els.scoreTags.innerHTML = (tags.length === 0 && pct >= 80)
-    ? '<span class="ok-chip">步驟完整準確 · 過關！</span>'
+  els.scoreTags.innerHTML = (tags.length === 0 && mastery.level === 'full')
+    ? '<span class="ok-chip">滿分過關 · 步驟完整準確！</span>'
     : tags.map(t => `<span class="err-chip">${escapeHtml(t)}</span>`).join('');
 
   const steps = Array.isArray(result.stepMarks) ? result.stepMarks : [];
@@ -1054,17 +1037,383 @@ function renderGradingReport(result, driveSync = null) {
     : '系統會根據剛才的錯處，生成一題全新數值的同構題並作獨立驗算。';
 
   renderMath(els.reportResult);
+
+  // Auto-generate or display immediate follow-up similar question if < 50%
+  ensureAutoFollowUpForResult(result, resolvedQuestion || state.chain[state.activeChainIndex]?.question);
+}
+
+// ================= SINGLE AI GRADING =================
+async function handleGradeSubmit() {
+  if (state.isGrading) return;
+  els.submitError.hidden = true;
+
+  const studentSteps = els.studentSteps.value.trim();
+  const studentAnswerText = els.studentFinalAnswer.value.trim();
+  const uploadedDataUrls = state.singleFiles.map(f => f.dataUrl);
+  const fq = state.activeFollowUpQuestion;
+
+  if (!fq && uploadedDataUrls.length === 0) {
+    els.submitError.hidden = false;
+    els.submitError.textContent = '請先拍照或上傳「題目＋作答」相片或 PDF 檔案。';
+    return;
+  }
+  if (fq && uploadedDataUrls.length === 0 && !studentSteps && !studentAnswerText) {
+    els.submitError.hidden = false;
+    els.submitError.textContent = '請上傳手寫作答相片，或於下方輸入你的解題步驟與答案。';
+    return;
+  }
+
+  const optMarksVal = els.optMarks.value ? Number(els.optMarks.value) : null;
+  const payload = {
+    questionText: fq ? fq.prompt : '',
+    questionImages: [],
+    markingScheme: fq ? (fq.markingScheme || '') : els.optMarkingScheme.value.trim(),
+    workedSolution: fq ? (fq.workedSolution || '') : '',
+    finalAnswer: fq ? (fq.finalAnswer || '') : '',
+    topicName: fq ? (fq.topicName || '') : '',
+    maxMarks: optMarksVal || (fq?.marks || null),
+    language: els.optLang.value || 'zh',
+    studentSteps,
+    studentAnswerText,
+    studentImages: uploadedDataUrls
+  };
+
+  state.isGrading = true;
+  els.btnGrade.disabled = true;
+  els.btnGradeLabel.innerHTML = '<span class="spinner" aria-hidden="true"></span> AI 正在批改並判斷得分...';
+  showLoadingReport('AI 正在逐行批改步驟與算式...', '正在辨識題目分數（依題目寫明分數優先）並計算 M/A 步驟分');
+
+  try {
+    const resp = await apiFetch('/api/grade', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    const data = await parseJsonSafe(resp);
+    if (!resp.ok || !data.ok) {
+      throw new Error(data.error || '批改失敗，請稍後再試');
+    }
+
+    // Requirement 3: Immediately clear uploaded photos after grading!
+    clearSingleUploadsAndInputs();
+
+    const result = data.result;
+    const resolvedQuestion = fq
+      ? { ...fq, marks: result.maxMarks || fq.marks }
+      : {
+          id: `q-${Date.now()}`,
+          title: result.detectedTopic || '數學練習題',
+          topicName: result.detectedTopic || '中學數學（必修部分）',
+          marks: result.maxMarks,
+          prompt: result.detectedQuestion || '（圖片題目）',
+          markingScheme: payload.markingScheme,
+          workedSolution: result.workedSolution,
+          finalAnswer: result.finalAnswer,
+          isGenerated: false
+        };
+
+    state.currentBatchItems = [];
+    if (state.chain.length === 0 || !fq) {
+      state.chain = [{ label: '原題', question: resolvedQuestion, result, driveSynced: false }];
+      state.activeChainIndex = 0;
+    } else if (state.activeChainIndex >= 0 && state.chain[state.activeChainIndex]) {
+      state.chain[state.activeChainIndex].question = resolvedQuestion;
+      state.chain[state.activeChainIndex].result = result;
+    }
+
+    const roundLabel = state.chain[state.activeChainIndex]?.label || '原題';
+    const gradingMethod = result.mode === 'ai-live' ? 'AI 改卷' : 'AI 示範改卷';
+    const mastery = classifyMasteryClient(result.percentage);
+
+    const histEntry = {
+      id: `rec-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      createdAt: new Date().toISOString(),
+      roundLabel,
+      gradingMethod,
+      masteryLevel: mastery.level,
+      masteryLabel: mastery.short,
+      question: resolvedQuestion,
+      result
+    };
+    state.history.unshift(histEntry);
+    persistUserHistory();
+    renderHistoryDrawer();
+    renderChainBar();
+    renderGradingReport(result, null, resolvedQuestion);
+
+    try {
+      const recResp = await apiFetch('/api/records', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id: histEntry.id,
+          createdAt: histEntry.createdAt,
+          topicName: result.detectedTopic || resolvedQuestion.topicName || '中學數學（必修部分）',
+          questionTitle: resolvedQuestion.title || result.detectedTopic || '數學練習',
+          roundLabel,
+          gradingMethod,
+          scoreEarned: result.scoreEarned,
+          maxMarks: result.maxMarks,
+          percentage: result.percentage,
+          errorTags: result.errorTags || [],
+          errorDiagnosis: result.errorDiagnosis || '',
+          nextPracticeFocus: result.nextPracticeFocus || '',
+          questionSnippet: String(resolvedQuestion.prompt || '').replace(/\$/g, '').slice(0, 180)
+        })
+      });
+      const saved = await parseJsonSafe(recResp);
+      if (saved.ok && state.chain[state.activeChainIndex]) {
+        state.chain[state.activeChainIndex].driveSynced = Boolean(saved.driveSync?.ok);
+        updateReportDriveBadge(saved.driveSync);
+      }
+    } catch {
+      updateReportDriveBadge({ ok: false, skipped: true });
+    }
+  } catch (err) {
+    els.submitError.hidden = false;
+    els.submitError.textContent = err.message || '改卷過程發生錯誤';
+    showEmptyReport();
+  } finally {
+    state.isGrading = false;
+    els.btnGrade.disabled = false;
+    els.btnGradeLabel.textContent = '交給 AI 改卷並核對得分';
+  }
+}
+
+// ================= REQUIREMENT 4: BATCH GRADING (PDF / MULTI-PHOTO) =================
+function buildSafeBatchChunks(files) {
+  const MAX_CHUNK_BYTES = 3.0 * 1024 * 1024;
+  const MAX_FILES_PER_CHUNK = 4;
+  const chunks = [];
+  let cur = [];
+  let curBytes = 0;
+
+  for (const f of files) {
+    const isPdf = f.mimeType === 'application/pdf';
+    const bSize = f.dataUrl.length;
+    if (isPdf) {
+      if (cur.length) { chunks.push(cur); cur = []; curBytes = 0; }
+      chunks.push([f]);
+      continue;
+    }
+    if (cur.length >= MAX_FILES_PER_CHUNK || (cur.length > 0 && curBytes + bSize > MAX_CHUNK_BYTES)) {
+      chunks.push(cur);
+      cur = [];
+      curBytes = 0;
+    }
+    cur.push(f);
+    curBytes += bSize;
+  }
+  if (cur.length) chunks.push(cur);
+  return chunks;
+}
+
+async function handleBatchGradeSubmit() {
+  if (state.isGrading) return;
+  els.batchError.hidden = true;
+
+  if (state.batchFiles.length === 0) {
+    els.batchError.hidden = false;
+    els.batchError.textContent = '請先選擇一個 PDF 檔案或多張答卷相片再開始批量批改。';
+    return;
+  }
+
+  const chunks = buildSafeBatchChunks(state.batchFiles);
+  const language = els.batchLang.value || 'zh';
+
+  state.isGrading = true;
+  els.btnGradeBatch.disabled = true;
+  els.btnGradeBatchLabel.innerHTML = '<span class="spinner" aria-hidden="true"></span> AI 正在批量批改中...';
+  showLoadingReport(
+    `AI 正在批量批改（共 ${state.batchFiles.length} 個檔案，分 ${chunks.length} 批處理）...`,
+    '逐題識別題目寫明分數、評核 M/A 步驟分，並即時為低於 50% 的題目生成跟進類似題'
+  );
+
+  try {
+    const allResults = [];
+    for (let i = 0; i < chunks.length; i++) {
+      if (chunks.length > 1) {
+        els.reportLoadingText.textContent = `AI 正在批量批改第 ${i + 1} / ${chunks.length} 批檔案...`;
+      }
+      const resp = await apiFetch('/api/grade-batch', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          files: chunks[i].map(f => f.dataUrl),
+          language
+        })
+      });
+      const data = await parseJsonSafe(resp);
+      if (!resp.ok || !data.ok) {
+        throw new Error(data.error || `第 ${i + 1} 批批改失敗`);
+      }
+      const items = Array.isArray(data.results) ? data.results : [];
+      for (const r of items) {
+        if (data.aiWarning && !r.aiWarning) r.aiWarning = data.aiWarning;
+        allResults.push(r);
+      }
+    }
+
+    if (allResults.length === 0) {
+      throw new Error('未能從上載的檔案中辨識到數學題目，請確認圖片或 PDF 清晰可讀。');
+    }
+
+    // Requirement 3: Immediately clear uploaded batch files after grading!
+    clearBatchUploads();
+
+    const nowIso = new Date().toISOString();
+    const batchItems = [];
+    const recordsToSave = [];
+
+    allResults.forEach((result, idx) => {
+      if (!result.questionLabel) result.questionLabel = `第 ${idx + 1} 題`;
+      const mastery = classifyMasteryClient(result.percentage);
+      const qObj = {
+        id: `batch-q-${Date.now()}-${idx}`,
+        title: `${result.questionLabel} · ${result.detectedTopic || '數學練習'}`,
+        topicName: result.detectedTopic || '中學數學（必修部分）',
+        marks: result.maxMarks,
+        prompt: result.detectedQuestion || result.questionLabel,
+        workedSolution: result.workedSolution,
+        finalAnswer: result.finalAnswer,
+        isGenerated: false
+      };
+      const recId = `rec-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 5)}`;
+      const gradingMethod = result.mode === 'ai-live' ? 'AI 批量改卷' : 'AI 示範批量改卷';
+
+      batchItems.push({ id: recId, question: qObj, result, driveSynced: false });
+
+      state.history.unshift({
+        id: recId,
+        createdAt: nowIso,
+        roundLabel: `批量・${result.questionLabel}`,
+        gradingMethod,
+        masteryLevel: mastery.level,
+        masteryLabel: mastery.short,
+        question: qObj,
+        result
+      });
+
+      recordsToSave.push({
+        id: recId,
+        createdAt: nowIso,
+        topicName: result.detectedTopic || '中學數學（必修部分）',
+        questionTitle: qObj.title,
+        roundLabel: `批量・${result.questionLabel}`,
+        gradingMethod,
+        scoreEarned: result.scoreEarned,
+        maxMarks: result.maxMarks,
+        percentage: result.percentage,
+        errorTags: result.errorTags || [],
+        errorDiagnosis: result.errorDiagnosis || '',
+        nextPracticeFocus: result.nextPracticeFocus || '',
+        questionSnippet: String(qObj.prompt || '').replace(/\$/g, '').slice(0, 180)
+      });
+    });
+
+    persistUserHistory();
+    renderHistoryDrawer();
+
+    state.activeFollowUpQuestion = null;
+    state.chain = [];
+    state.activeChainIndex = -1;
+    state.currentBatchItems = batchItems;
+    // Automatically jump to the first "需要跟進" question if any, else index 0
+    const firstFollowIdx = batchItems.findIndex(it => Number(it.result.percentage || 0) < 50);
+    state.activeBatchIndex = firstFollowIdx >= 0 ? firstFollowIdx : 0;
+
+    renderFollowupQuestionBox();
+    renderChainBar();
+    const initial = batchItems[state.activeBatchIndex];
+    renderGradingReport(initial.result, null, initial.question);
+
+    try {
+      const recResp = await apiFetch('/api/records', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ records: recordsToSave })
+      });
+      const saved = await parseJsonSafe(recResp);
+      if (saved.ok) {
+        const synced = Boolean(saved.driveSync?.ok);
+        batchItems.forEach(it => (it.driveSynced = synced));
+        updateReportDriveBadge(saved.driveSync);
+      }
+    } catch {
+      updateReportDriveBadge({ ok: false, skipped: true });
+    }
+  } catch (err) {
+    els.batchError.hidden = false;
+    els.batchError.textContent = err.message || '批量批改發生錯誤';
+    showEmptyReport();
+  } finally {
+    state.isGrading = false;
+    els.btnGradeBatch.disabled = false;
+    els.btnGradeBatchLabel.textContent = '開始批量 AI 批改';
+  }
+}
+
+// ================= MANUAL SIMILAR QUESTION GENERATOR =================
+async function handleManualGenerateSimilar(difficultyMode) {
+  if (state.isGenerating) return;
+  const activeItem = state.currentBatchItems.length > 0
+    ? state.currentBatchItems[state.activeBatchIndex]
+    : state.chain[state.activeChainIndex];
+
+  const baseQuestion = activeItem?.question || state.activeFollowUpQuestion;
+  const lastResult = activeItem?.result || null;
+  if (!baseQuestion || !baseQuestion.prompt) return;
+
+  state.isGenerating = true;
+  document.querySelectorAll('.similar-btn').forEach(b => (b.disabled = true));
+  showLoadingReport('正在根據錯因創作類似題目，並進行獨立數學雙重驗算...');
+
+  try {
+    const previousGeneratedPrompts = state.chain.map(n => n.question?.prompt).filter(Boolean);
+    const resp = await apiFetch('/api/generate-similar', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        originalQuestion: baseQuestion.prompt,
+        topicName: lastResult?.detectedTopic || baseQuestion.topicName || '中學數學（必修部分）',
+        maxMarks: lastResult?.maxMarks || baseQuestion.marks || 5,
+        language: els.optLang.value || 'zh',
+        difficultyMode,
+        errorDiagnosis: lastResult?.errorDiagnosis || '',
+        nextPracticeFocus: lastResult?.nextPracticeFocus || '',
+        previousGeneratedPrompts
+      })
+    });
+    const data = await parseJsonSafe(resp);
+    if (!resp.ok || !data.ok) {
+      throw new Error(data.error || '生成類似題目失敗');
+    }
+
+    const newQ = {
+      ...data.question,
+      isGenerated: true,
+      verified: Boolean(data.verified)
+    };
+    startPracticingFollowUpQuestion(newQ, baseQuestion, lastResult);
+  } catch (err) {
+    if (lastResult) renderGradingReport(lastResult, undefined, baseQuestion);
+    els.submitError.hidden = false;
+    els.submitError.textContent = err.message || '生成類似題目時發生錯誤';
+  } finally {
+    state.isGenerating = false;
+    document.querySelectorAll('.similar-btn').forEach(b => (b.disabled = false));
+  }
 }
 
 // ================= PDF MISTAKE NOTEBOOK EXPORT =================
 function exportPdfMistakeNotebook(entries, subtitle = '個人數學錯題訂正本') {
   if (!entries || entries.length === 0) {
-    alert('目前沒有可匯出的紀錄。');
+    alert('目前分類沒有可匯出的紀錄。');
     return;
   }
   const u = state.user || {};
-  const studentLabel = u.role === 'teacher'
-    ? (u.studentName || '教師')
+  const studentLabel = isStaffUser()
+    ? (u.studentName || u.username)
     : [u.className, u.studentNo ? `(${u.studentNo})` : '', u.studentName || u.username].filter(Boolean).join(' ');
   const dateStr = new Date().toLocaleDateString('zh-HK', { year: 'numeric', month: 'long', day: 'numeric' });
   const brand = state.schoolName ? `${state.schoolName} · 數理閱卷室` : '數理閱卷室';
@@ -1073,12 +1422,13 @@ function exportPdfMistakeNotebook(entries, subtitle = '個人數學錯題訂正�
     .map((entry, idx) => {
       const q = entry.question || {};
       const r = entry.result || {};
+      const mastery = classifyMasteryClient(r.percentage);
       const errTags = Array.isArray(r.errorTags) && r.errorTags.length > 0 ? r.errorTags.join('、') : '無明顯錯因';
       return `
         <article class="pn-card">
           <div class="pn-card-head">
             <span>第 ${idx + 1} 題 · ${escapeHtml(r.detectedTopic || q.topicName || q.title || '中學數學（必修部分）')}</span>
-            <span>得分：${r.scoreEarned ?? 0} / ${r.maxMarks ?? q.marks ?? 5} 分（${r.percentage ?? 0}%）</span>
+            <span>${r.scoreEarned ?? 0} / ${r.maxMarks ?? q.marks ?? 5} 分（${r.percentage ?? 0}% · ${escapeHtml(mastery.short)}）</span>
           </div>
           <div class="pn-section-label">【題目】</div>
           <div class="pn-box">${escapeHtml(q.prompt || r.detectedQuestion || '')}</div>
@@ -1086,6 +1436,7 @@ function exportPdfMistakeNotebook(entries, subtitle = '個人數學錯題訂正�
           <div class="pn-box">${escapeHtml(r.errorDiagnosis || '')}</div>
           <div class="pn-section-label">【標準參考步驟與答案】</div>
           <div class="pn-box">${escapeHtml(r.workedSolution || q.workedSolution || '')}${r.finalAnswer ? `\n標準答案：${escapeHtml(r.finalAnswer)}` : ''}</div>
+          ${r.followUpQuestion?.prompt ? `<div class="pn-section-label">【即時跟進類似題】</div><div class="pn-box">${escapeHtml(r.followUpQuestion.prompt)}</div>` : ''}
           <div class="pn-notes-lines">
             <div class="pn-section-label" style="color:#475569;">【學生訂正與重做欄】</div>
             <div class="pn-line"></div>
@@ -1101,7 +1452,7 @@ function exportPdfMistakeNotebook(entries, subtitle = '個人數學錯題訂正�
     <div class="pn-header">
       <div>
         <h1 class="pn-title">${escapeHtml(brand)} · ${escapeHtml(subtitle)}</h1>
-        <div class="pn-meta">學生：${escapeHtml(studentLabel)} ｜ 共 ${entries.length} 題 ｜ 列印日期：${escapeHtml(dateStr)}</div>
+        <div class="pn-meta">帳戶：${escapeHtml(studentLabel)} ｜ 共 ${entries.length} 題 ｜ 列印日期：${escapeHtml(dateStr)}</div>
       </div>
       <div class="pn-meta">香港中學數學（必修部分）</div>
     </div>
@@ -1112,181 +1463,110 @@ function exportPdfMistakeNotebook(entries, subtitle = '個人數學錯題訂正�
   setTimeout(() => window.print(), 180);
 }
 
-// ================= GRADING & SIMILAR QUESTION API =================
-function buildCurrentQuestionPayload() {
-  if (state.mode === 'custom') {
-    const topicId = els.customTopic.value;
-    const topicObj = CURRICULUM_TOPICS.find(t => t.id === topicId);
-    return {
-      questionText: els.customQuestionText.value.trim(),
-      questionImages: state.questionImages,
-      markingScheme: els.customMarkingScheme.value.trim(),
-      workedSolution: '',
-      finalAnswer: '',
-      topicId: topicId || '',
-      topicName: topicObj ? `${topicObj.level === 'junior' ? '初中' : '高中 DSE'} · ${topicObj.name}` : '',
-      maxMarks: els.customMarks.value ? Number(els.customMarks.value) : null,
-      language: els.customLang.value || 'zh'
-    };
+// ================= ADMIN: TEACHER ACCOUNT MANAGER =================
+async function loadTeachersRoster() {
+  try {
+    const resp = await apiFetch('/api/admin/teachers');
+    const data = await parseJsonSafe(resp);
+    if (!resp.ok || !data.ok) throw new Error(data.error || '載入教師名單失敗');
+    state.teachersRoster = data.teachers || [];
+    renderTeachersTable();
+  } catch (err) {
+    els.teacherNotice.hidden = false;
+    els.teacherNotice.textContent = err.message;
   }
-
-  const q = state.activeQuestion;
-  return {
-    questionText: q.prompt || '',
-    questionImages: [],
-    markingScheme: q.markingScheme || '',
-    workedSolution: q.workedSolution || '',
-    finalAnswer: q.finalAnswer || '',
-    topicId: q.topicId || '',
-    topicName: q.topicName || getTopicLabel(q.topicId),
-    maxMarks: q.marks || 5,
-    language: 'zh'
-  };
 }
 
-async function handleGradeSubmit() {
-  if (state.isGrading) return;
-  els.submitError.hidden = true;
-
-  const qPayload = buildCurrentQuestionPayload();
-  const studentSteps = els.studentSteps.value.trim();
-  const studentAnswerText = els.studentFinalAnswer.value.trim();
-
-   const hasAnyImage = qPayload.questionImages.length > 0 || state.answerImages.length > 0;
-
-  if (!qPayload.questionText && !hasAnyImage) {
-    els.submitError.hidden = false;
-    els.submitError.textContent = '請先輸入題目內容，或上傳「題目＋作答」相片。';
+function renderTeachersTable() {
+  if (!state.teachersRoster.length) {
+    els.teachersTbody.innerHTML = '<tr><td colspan="5" style="text-align:center; color:var(--ink-muted);">暫無教師帳戶。</td></tr>';
     return;
   }
-  if (!studentSteps && !studentAnswerText && !hasAnyImage) {
-    els.submitError.hidden = false;
-    els.submitError.textContent = '請輸入你的解題步驟／答案，或上傳手寫作答相片。';
-    return;
-  }
+  els.teachersTbody.innerHTML = state.teachersRoster
+    .map(t => `
+      <tr>
+        <td style="font-weight:700;">${escapeHtml(t.studentName)}</td>
+        <td style="font-family:var(--font-mono);">${escapeHtml(t.username)}</td>
+        <td style="font-family:var(--font-mono);">${t.studentCount ?? 0} 位學生</td>
+        <td><span class="status-badge-sm ${t.active ? 'is-active' : 'is-disabled'}">${t.active ? '正常' : '已停用'}</span></td>
+        <td>
+          <div class="action-cell">
+            <button type="button" class="btn-xs" data-t-act="reset" data-tid="${escapeHtml(t.id)}" data-tname="${escapeHtml(t.studentName)}">重設密碼</button>
+            <button type="button" class="btn-xs" data-t-act="toggle" data-tid="${escapeHtml(t.id)}">${t.active ? '停用' : '啟用'}</button>
+            <button type="button" class="btn-xs is-danger" data-t-act="delete" data-tid="${escapeHtml(t.id)}" data-tname="${escapeHtml(t.studentName)}">刪除</button>
+          </div>
+        </td>
+      </tr>
+    `)
+    .join('');
 
-  state.isGrading = true;
-  els.btnGrade.disabled = true;
-  els.btnGradeLabel.innerHTML = '<span class="spinner" aria-hidden="true"></span> AI 正在批改並計算 M/A 分...';
-  showLoadingReport('AI 正在逐行批改你的步驟與算式...');
+  els.teachersTbody.querySelectorAll('[data-t-act]').forEach(btn => {
+    btn.addEventListener('click', () => handleTeacherRowAction(btn.dataset.tAct, btn.dataset.tid, btn.dataset.tname));
+  });
+}
 
+async function handleAddTeacher(e) {
+  e.preventDefault();
+  els.teacherNotice.hidden = true;
   try {
-    const resp = await apiFetch('/api/grade', {
+    const resp = await apiFetch('/api/admin/teachers', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        ...qPayload,
-        studentSteps,
-        studentAnswerText,
-        studentImages: state.answerImages
+        studentName: els.newTName.value.trim(),
+        username: els.newTUser.value.trim(),
+        password: els.newTPass.value.trim() || 'yckmc2026'
       })
     });
     const data = await parseJsonSafe(resp);
-    if (!resp.ok || !data.ok) {
-      throw new Error(data.error || '批改失敗，請稍後再試');
-    }
-
-    const result = data.result;
-    const resolvedQuestion = state.mode === 'custom'
-      ? {
-          id: `custom-${Date.now()}`,
-          title: result.detectedTopic || '自訂數學題目',
-          topicId: qPayload.topicId,
-          topicName: result.detectedTopic || qPayload.topicName || '中學數學（必修部分）',
-          marks: result.maxMarks,
-          prompt: result.detectedQuestion || qPayload.questionText || '（圖片題目）',
-          markingScheme: qPayload.markingScheme,
-          workedSolution: result.workedSolution,
-          finalAnswer: result.finalAnswer,
-          isGenerated: false
-        }
-      : { ...state.activeQuestion };
-
-    await finalizeGradedAttempt({
-      resolvedQuestion,
-      result,
-      gradingMethod: result.mode === 'ai-live' ? 'AI 改卷' : 'AI 示範改卷',
-      images: state.answerImages
-    });
+    if (!resp.ok || !data.ok) throw new Error(data.error || '新增教師失敗');
+    els.teacherNotice.hidden = false;
+    els.teacherNotice.textContent = `✓ 已建立教師帳戶「${data.teacher.studentName}」（帳號：${data.teacher.username}，初始密碼：${data.initialPassword}）。`;
+    els.newTName.value = '';
+    els.newTUser.value = '';
+    await loadTeachersRoster();
   } catch (err) {
-    els.submitError.hidden = false;
-    els.submitError.textContent = err.message || '改卷過程發生錯誤';
-    showEmptyReport();
-  } finally {
-    state.isGrading = false;
-    els.btnGrade.disabled = false;
-    els.btnGradeLabel.textContent = '交給 AI 改卷並核對得分';
+    els.teacherNotice.hidden = false;
+    els.teacherNotice.textContent = `✕ ${err.message}`;
   }
 }
 
-async function handleGenerateSimilar(difficultyMode) {
-  if (state.isGenerating) return;
-  const currentNode = state.chain[state.activeChainIndex];
-  const baseQuestion = currentNode?.question || state.activeQuestion;
-  const lastResult = currentNode?.result || null;
-  if (!baseQuestion || !baseQuestion.prompt) return;
-
-  state.isGenerating = true;
-  document.querySelectorAll('.similar-btn').forEach(b => (b.disabled = true));
-  showLoadingReport('正在根據錯因創作類似題目，並進行獨立數學雙重驗算...');
-
+async function handleTeacherRowAction(act, id, name) {
+  els.teacherNotice.hidden = true;
   try {
-    const previousGeneratedPrompts = state.chain.map(n => n.question?.prompt).filter(Boolean);
-    const resp = await apiFetch('/api/generate-similar', {
+    const payload = { id };
+    if (act === 'delete') {
+      if (!confirm(`確定要刪除教師「${name}」的帳戶嗎？`)) return;
+      payload.action = 'delete';
+    } else if (act === 'reset') {
+      const newPass = prompt(`請輸入教師「${name}」的新密碼（至少 4 位字元）：`, 'yckmc2026');
+      if (!newPass) return;
+      payload.action = 'reset-password';
+      payload.newPassword = newPass.trim();
+    } else if (act === 'toggle') {
+      payload.action = 'toggle-active';
+    }
+    const resp = await apiFetch('/api/admin/teachers/update', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        originalQuestion: baseQuestion.prompt,
-        topicId: baseQuestion.topicId || '',
-        topicName: lastResult?.detectedTopic || baseQuestion.topicName || getTopicLabel(baseQuestion.topicId),
-        maxMarks: lastResult?.maxMarks || baseQuestion.marks || 5,
-        language: els.customLang.value || 'zh',
-        difficultyMode,
-        errorDiagnosis: lastResult?.errorDiagnosis || '',
-        nextPracticeFocus: lastResult?.nextPracticeFocus || '',
-        previousGeneratedPrompts
-      })
+      body: JSON.stringify(payload)
     });
     const data = await parseJsonSafe(resp);
-    if (!resp.ok || !data.ok) {
-      throw new Error(data.error || '生成類似題目失敗');
-    }
-
-    const newQ = {
-      ...data.question,
-      topicId: baseQuestion.topicId || '',
-      isGenerated: true,
-      verified: Boolean(data.verified),
-      verificationNote: data.verificationNote || ''
-    };
-
-    state.chain.push({ label: `類題 #${state.chain.length}`, question: newQ, result: null, driveSynced: false });
-    state.activeChainIndex = state.chain.length - 1;
-    state.mode = 'generated';
-    state.activeQuestion = newQ;
-
-    els.panelBank.hidden = true;
-    els.panelCustom.hidden = true;
-    els.tabBank.classList.add('is-active');
-    els.tabCustom.classList.remove('is-active');
-
-    clearStudentInputs();
-    renderChainBar();
-    renderActiveQuestionCard();
-    rebuildSelfCheckPanel();
-    showEmptyReport();
-    els.activeQuestionBox.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    if (!resp.ok || !data.ok) throw new Error(data.error || '操作失敗');
+    els.teacherNotice.hidden = false;
+    els.teacherNotice.textContent = act === 'delete'
+      ? `✓ 已刪除教師「${name}」帳戶。`
+      : act === 'reset'
+      ? `✓ 已重設教師「${name}」的登入密碼。`
+      : `✓ 已更新教師帳戶狀態。`;
+    await loadTeachersRoster();
   } catch (err) {
-    if (lastResult) renderGradingReport(lastResult);
-    els.submitError.hidden = false;
-    els.submitError.textContent = err.message || '生成類似題目時發生錯誤';
-  } finally {
-    state.isGenerating = false;
-    document.querySelectorAll('.similar-btn').forEach(b => (b.disabled = false));
+    els.teacherNotice.hidden = false;
+    els.teacherNotice.textContent = `✕ ${err.message}`;
   }
 }
 
-// ================= TEACHER: STUDENT ACCOUNT MANAGER =================
+// ================= STAFF: STUDENT ACCOUNT MANAGER =================
 function setStudentsTab(tab) {
   const isBulk = tab === 'bulk';
   els.tabStuSingle.classList.toggle('is-active', !isBulk);
@@ -1315,37 +1595,46 @@ async function loadStudentsRoster() {
 }
 
 function renderStudentsTable() {
+  const ownerFilter = els.stuFilterOwner.value || 'all';
   const cls = els.stuFilterClass.value || 'all';
   const q = els.stuSearchInput.value.trim().toLowerCase();
+  const myUser = state.user?.username || '';
+
   const rows = state.studentsRoster.filter(s => {
+    const okOwner = ownerFilter === 'all' || s.createdBy === myUser;
     const okCls = cls === 'all' || (s.className || '未填班別') === cls;
     const okQ = !q || s.studentName.toLowerCase().includes(q) || s.username.toLowerCase().includes(q) || String(s.studentNo || '').includes(q);
-    return okCls && okQ;
+    return okOwner && okCls && okQ;
   });
 
   if (!rows.length) {
-    els.studentsTbody.innerHTML = '<tr><td colspan="7" style="text-align:center; color:var(--ink-muted);">暫無符合條件的學生帳戶，可於上方新增或批量匯入。</td></tr>';
+    els.studentsTbody.innerHTML = '<tr><td colspan="8" style="text-align:center; color:var(--ink-muted);">暫無符合條件的學生帳戶，可於上方新增或批量匯入。</td></tr>';
     return;
   }
 
   els.studentsTbody.innerHTML = rows
-    .map(s => `
-      <tr>
-        <td style="font-weight:700;">${escapeHtml(s.className)}</td>
-        <td style="font-family:var(--font-mono);">${escapeHtml(s.studentNo || '—')}</td>
-        <td style="font-weight:600;">${escapeHtml(s.studentName)}</td>
-        <td style="font-family:var(--font-mono);">${escapeHtml(s.username)}</td>
-        <td style="font-family:var(--font-mono);">${s.attempts} 題 / ${s.avgPct !== null ? `${s.avgPct}%` : '—'}</td>
-        <td><span class="status-badge-sm ${s.active ? 'is-active' : 'is-disabled'}">${s.active ? '正常' : '已停用'}</span></td>
-        <td>
-          <div class="action-cell">
+    .map(s => {
+      const actionsHtml = s.canManage
+        ? `<div class="action-cell">
             <button type="button" class="btn-xs" data-stu-act="reset" data-sid="${escapeHtml(s.id)}" data-sname="${escapeHtml(s.studentName)}">重設密碼</button>
             <button type="button" class="btn-xs" data-stu-act="toggle" data-sid="${escapeHtml(s.id)}">${s.active ? '停用' : '啟用'}</button>
             <button type="button" class="btn-xs is-danger" data-stu-act="delete" data-sid="${escapeHtml(s.id)}" data-sname="${escapeHtml(s.studentName)}">刪除</button>
-          </div>
-        </td>
-      </tr>
-    `)
+          </div>`
+        : `<span style="font-size:11.5px; color:var(--ink-muted);">其他老師建立（僅供檢視）</span>`;
+
+      return `
+        <tr>
+          <td style="font-weight:700;">${escapeHtml(s.className)}</td>
+          <td style="font-family:var(--font-mono);">${escapeHtml(s.studentNo || '—')}</td>
+          <td style="font-weight:600;">${escapeHtml(s.studentName)}</td>
+          <td style="font-family:var(--font-mono);">${escapeHtml(s.username)}</td>
+          <td>${escapeHtml(s.createdByName || s.createdBy || '—')}</td>
+          <td style="font-family:var(--font-mono);">${s.attempts} 題 / ${s.avgPct !== null ? `${s.avgPct}%` : '—'}</td>
+          <td><span class="status-badge-sm ${s.active ? 'is-active' : 'is-disabled'}">${s.active ? '正常' : '已停用'}</span></td>
+          <td>${actionsHtml}</td>
+        </tr>
+      `;
+    })
     .join('');
 
   els.studentsTbody.querySelectorAll('[data-stu-act]').forEach(btn => {
@@ -1423,7 +1712,7 @@ function downloadBulkCredentialsCsv() {
 async function handleStudentRowAction(act, id, name) {
   els.stuNotice.hidden = true;
   try {
-    let payload = { id };
+    const payload = { id };
     if (act === 'delete') {
       if (!confirm(`確定要刪除學生「${name}」的帳戶嗎？（過往作答統計紀錄會保留）`)) return;
       payload.action = 'delete';
@@ -1459,7 +1748,7 @@ async function handleStudentRowAction(act, id, name) {
 
 async function handleDriveRosterSync(direction) {
   els.stuNotice.hidden = false;
-  els.stuNotice.textContent = direction === 'restore' ? '正在從學校 Google Drive 還原學生帳戶與紀錄...' : '正在將全部學生帳戶備份至學校 Google Drive...';
+  els.stuNotice.textContent = direction === 'restore' ? '正在從學校 Google Drive 還原帳戶與紀錄...' : '正在將全部帳戶備份至學校 Google Drive...';
   try {
     const resp = await apiFetch('/api/teacher/students/sync-drive', {
       method: 'POST',
@@ -1477,19 +1766,19 @@ async function handleDriveRosterSync(direction) {
   }
 }
 
-// ================= TEACHER: CLASS & STUDENT ANALYTICS =================
+// ================= STAFF: CLASS & STUDENT ANALYTICS =================
 async function loadAndRenderAnalytics() {
+  const scope = els.analyticsScopeFilter.value || 'all';
   const cls = els.analyticsClassFilter.value || 'all';
   const stuQ = els.analyticsStudentSearch.value.trim();
   els.analyticsSyncBanner.hidden = true;
 
   try {
-    const resp = await apiFetch(`/api/analytics?className=${encodeURIComponent(cls)}&student=${encodeURIComponent(stuQ)}`);
+    const resp = await apiFetch(`/api/analytics?scope=${encodeURIComponent(scope)}&className=${encodeURIComponent(cls)}&student=${encodeURIComponent(stuQ)}`);
     const data = await parseJsonSafe(resp);
     if (!resp.ok || !data.ok) throw new Error(data.error || '載入統計失敗');
 
     const a = data.analytics;
-
     const prevVal = cls;
     els.analyticsClassFilter.innerHTML =
       '<option value="all">全部班別</option>' +
@@ -1499,9 +1788,10 @@ async function loadAndRenderAnalytics() {
     }
 
     els.kpiTotal.textContent = String(a.totalSubmissions);
-    els.kpiStudents.textContent = String(a.uniqueStudents);
     els.kpiAvg.textContent = `${a.avgPct}%`;
-    els.kpiPass.textContent = `${a.passRate}%`;
+    els.kpiFull.textContent = String(a.fullCount ?? 0);
+    els.kpiPartial.textContent = String(a.partialCount ?? 0);
+    els.kpiFollowup.textContent = String(a.followupCount ?? 0);
 
     if (!a.errorStats.length) {
       els.analyticsErrorBars.innerHTML = '<div style="font-size:13px; color:var(--ink-muted); padding:10px 0;">暫無錯因紀錄。</div>';
@@ -1528,14 +1818,13 @@ async function loadAndRenderAnalytics() {
           <tr>
             <td style="font-weight:600;">${escapeHtml(t.topicName)}</td>
             <td style="font-family:var(--font-mono);">${t.attempts}</td>
-            <td style="font-family:var(--font-mono); font-weight:700; color:${t.avgPct >= 80 ? 'var(--success-ink)' : t.avgPct < 55 ? 'var(--danger-ink)' : 'var(--warn-ink)'};">${t.avgPct}%</td>
+            <td style="font-family:var(--font-mono); font-weight:700; color:${t.avgPct >= 80 ? 'var(--success-ink)' : t.avgPct < 50 ? 'var(--danger-ink)' : 'var(--warn-ink)'};">${t.avgPct}%</td>
             <td>${escapeHtml(t.topError)}</td>
           </tr>
         `)
         .join('');
     }
 
-    // Per-student summary table
     if (!a.studentStats || !a.studentStats.length) {
       els.analyticsStudentTbody.innerHTML = '<tr><td colspan="6" style="text-align:center; color:var(--ink-muted);">尚未有學生練習紀錄。</td></tr>';
     } else {
@@ -1545,8 +1834,12 @@ async function loadAndRenderAnalytics() {
             <td style="font-weight:700;">${escapeHtml(s.className)} ${escapeHtml(s.studentNo ? `(${s.studentNo})` : '')}</td>
             <td><strong>${escapeHtml(s.studentName)}</strong> <span style="font-family:var(--font-mono); color:var(--ink-muted); font-size:11.5px;">${escapeHtml(s.username ? `@${s.username}` : '')}</span></td>
             <td style="font-family:var(--font-mono);">${s.attempts}</td>
-            <td style="font-family:var(--font-mono); font-weight:700; color:${s.avgPct >= 80 ? 'var(--success-ink)' : s.avgPct < 55 ? 'var(--danger-ink)' : 'var(--warn-ink)'};">${s.avgPct}%</td>
-            <td style="font-family:var(--font-mono);">${s.passRate}%</td>
+            <td style="font-family:var(--font-mono); font-weight:700; color:${s.avgPct >= 80 ? 'var(--success-ink)' : s.avgPct < 50 ? 'var(--danger-ink)' : 'var(--warn-ink)'};">${s.avgPct}%</td>
+            <td style="font-family:var(--font-mono); font-size:12px;">
+              <span style="color:var(--success-ink); font-weight:700;">✓${s.fullCount ?? 0}</span> /
+              <span style="color:var(--warn-ink); font-weight:700;">◐${s.partialCount ?? 0}</span> /
+              <span style="color:var(--danger-ink); font-weight:700;">⚠${s.followupCount ?? 0}</span>
+            </td>
             <td>${escapeHtml(s.weakestTopic)}</td>
           </tr>
         `)
@@ -1560,13 +1853,14 @@ async function loadAndRenderAnalytics() {
         .map(r => {
           const dt = new Date(r.createdAt).toLocaleString('zh-HK', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
           const tags = Array.isArray(r.errorTags) && r.errorTags.length ? r.errorTags.join('、') : '—';
+          const m = classifyMasteryClient(r.percentage);
           return `
             <tr>
               <td style="white-space:nowrap; font-family:var(--font-mono);">${escapeHtml(dt)}</td>
               <td>${escapeHtml(r.className)} ${escapeHtml(r.studentNo ? `(${r.studentNo})` : '')} ${escapeHtml(r.studentName)}</td>
               <td>${escapeHtml(r.topicName)}</td>
-              <td>${escapeHtml(r.gradingMethod || 'AI 改卷')}</td>
               <td style="font-family:var(--font-mono); font-weight:700;">${r.scoreEarned}/${r.maxMarks} (${r.percentage}%)</td>
+              <td><span class="mastery-pill ${m.cls}">${m.icon} ${m.short}</span></td>
               <td>${escapeHtml(tags)}</td>
               <td style="font-weight:700; color:${r.syncedToDrive ? 'var(--success-ink)' : 'var(--ink-muted)'};">${r.syncedToDrive ? '✓ 已同步' : '待同步'}</td>
             </tr>
@@ -1582,9 +1876,10 @@ async function loadAndRenderAnalytics() {
 
 async function handleExportCsvAuthenticated() {
   try {
+    const scope = els.analyticsScopeFilter.value || 'all';
     const cls = els.analyticsClassFilter.value || 'all';
     const stuQ = els.analyticsStudentSearch.value.trim();
-    const resp = await apiFetch(`/api/analytics/export.csv?className=${encodeURIComponent(cls)}&student=${encodeURIComponent(stuQ)}`);
+    const resp = await apiFetch(`/api/analytics/export.csv?scope=${encodeURIComponent(scope)}&className=${encodeURIComponent(cls)}&student=${encodeURIComponent(stuQ)}`);
     if (!resp.ok) throw new Error('匯出 CSV 失敗');
     const blob = await resp.blob();
     downloadBlob(blob, `math-class-analytics-${new Date().toISOString().slice(0, 10)}.csv`);
@@ -1615,7 +1910,7 @@ async function handleSyncAllToDrive() {
   }
 }
 
-// ================= TEACHER: SETTINGS MODAL =================
+// ================= ADMIN: SETTINGS MODAL =================
 function setSettingsTab(tab) {
   const isDrive = tab === 'gdrive';
   els.tabCfgAi.classList.toggle('is-active', !isDrive);
@@ -1645,7 +1940,8 @@ function syncProviderFields(provider) {
 }
 
 async function openSettingsModal(initialTab = 'ai') {
-  await fetchTeacherServerStatus();
+  if (!isAdminUser()) return;
+  await fetchAdminServerStatus();
   const s = state.serverStatus || {};
   const provider = s.provider || 'gemini';
   const radio = document.querySelector(`input[name="ai-provider"][value="${provider}"]`);
@@ -1654,7 +1950,10 @@ async function openSettingsModal(initialTab = 'ai') {
 
   els.cfgSchoolName.value = s.schoolName || state.schoolName || '';
   els.cfgGeminiKey.value = '';
-  els.cfgGeminiModel.value = s.geminiModel || 'gemini-2.5-flash';
+  const modelVal = s.geminiModel || 'gemini-3.5-flash-lite';
+  if ([...els.cfgGeminiModel.options].some(o => o.value === modelVal)) {
+    els.cfgGeminiModel.value = modelVal;
+  }
   els.cfgOpenaiBase.value = s.openaiBaseUrl || 'https://api.openai.com/v1';
   els.cfgOpenaiKey.value = '';
   els.cfgOpenaiModel.value = s.openaiModel || 'gpt-4o-mini';
@@ -1662,12 +1961,11 @@ async function openSettingsModal(initialTab = 'ai') {
   els.cfgGdriveUrl.value = s.gdriveWebhookUrl || '';
   els.cfgGdriveSecret.value = '';
   els.cfgGdriveAutoSync.checked = s.gdriveAutoSync !== false;
-  els.cfgGdriveImages.checked = Boolean(s.gdriveIncludeImages);
   els.gdriveTestResult.hidden = true;
 
   els.serverGeminiHint.textContent = s.hasServerGeminiKey
     ? `伺服器已保存 Gemini Key（${s.geminiKeyMasked}）；如無需更改可留空。`
-    : '建議同時設於 Render 環境變數 GEMINI_API_KEY，確保免費版重啟後永不遺失。';
+    : '建議同時設於 Vercel 環境變數 GEMINI_API_KEY，確保重新部署後永不遺失。';
   els.serverOpenaiHint.textContent = s.hasServerOpenaiKey
     ? `伺服器已保存 OpenAI Key（${s.openaiKeyMasked}）；如無需更改可留空。`
     : '支援 OpenAI、OpenRouter、DeepSeek 等相容介面。';
@@ -1702,7 +2000,7 @@ async function handleCopyGasScript() {
   try {
     await navigator.clipboard.writeText(state.gasScriptCode);
     els.gdriveTestResult.hidden = false;
-    els.gdriveTestResult.textContent = '✓ 已複製最新 Code.gs 完整腳本！';
+    els.gdriveTestResult.textContent = '✓ 已複製最新 v3 Code.gs 完整腳本！';
   } catch {
     els.gdriveTestResult.hidden = false;
     els.gdriveTestResult.textContent = '請展開下方預覽手動複製程式碼。';
@@ -1719,7 +2017,7 @@ async function handleSaveSettings() {
     openaiModel: els.cfgOpenaiModel.value.trim() || 'gpt-4o-mini',
     gdriveWebhookUrl: els.cfgGdriveUrl.value.trim(),
     gdriveAutoSync: els.cfgGdriveAutoSync.checked,
-    gdriveIncludeImages: els.cfgGdriveImages.checked
+    gdriveIncludeImages: false
   };
   if (els.cfgGeminiKey.value.trim()) payload.geminiApiKey = els.cfgGeminiKey.value.trim();
   if (els.cfgOpenaiKey.value.trim()) payload.openaiApiKey = els.cfgOpenaiKey.value.trim();
@@ -1735,7 +2033,7 @@ async function handleSaveSettings() {
     if (!resp.ok || !saved.ok) throw new Error(saved.error || '儲存設定失敗');
     state.serverStatus = saved;
     applyBrandName(saved.schoolName || '');
-    updateTeacherStatusBadges();
+    updateAdminStatusBadges();
     els.settingsModal.hidden = true;
   } catch (err) {
     alert(err.message);
@@ -1775,25 +2073,49 @@ async function handleChangePassword(e) {
   }
 }
 
-// ================= PERSONAL MISTAKE NOTEBOOK DRAWER =================
+// ================= REQUIREMENT 6: 3-TIER PERSONAL MISTAKE NOTEBOOK DRAWER =================
 function getFilteredHistory() {
-  const mode = els.historyFilter.value || 'all';
-  return mode === 'mistakes'
-    ? state.history.filter(item => Number(item.result?.percentage ?? 100) < 100)
-    : state.history;
+  const f = state.historyFilter || 'all';
+  if (f === 'all') return state.history;
+  return state.history.filter(item => classifyMasteryClient(item.result?.percentage).level === f);
 }
 
 function renderHistoryDrawer() {
   els.historyCount.textContent = String(state.history.length);
-  const items = getFilteredHistory();
 
+  let cFull = 0, cPartial = 0, cFollowup = 0;
+  for (const item of state.history) {
+    const m = classifyMasteryClient(item.result?.percentage);
+    if (m.level === 'full') cFull++;
+    else if (m.level === 'partial') cPartial++;
+    else cFollowup++;
+  }
+  els.hcountAll.textContent = String(state.history.length);
+  els.hcountFollowup.textContent = String(cFollowup);
+  els.hcountPartial.textContent = String(cPartial);
+  els.hcountFull.textContent = String(cFull);
+
+  const descMap = {
+    all: '全部作答紀錄',
+    followup: '需要跟進（得分低於 50%，建議即時重做類題）',
+    partial: '部分正確（得分 50% 以上但未滿分）',
+    full: '完全正確（滿分 100%）'
+  };
+  els.historyFilterDesc.textContent = descMap[state.historyFilter] || descMap.all;
+
+  els.historyTabs.querySelectorAll('.drawer-tab').forEach(btn => {
+    btn.classList.toggle('is-active', btn.dataset.hfilter === state.historyFilter);
+  });
+
+  const items = getFilteredHistory();
   if (items.length === 0) {
-    els.historyList.innerHTML = '<div style="padding:36px 12px; text-align:center; color:var(--ink-muted); font-size:13.5px;">暫無練習紀錄。完成任何一次改卷或自對計分後會自動保存在你的個人錯題本。</div>';
+    els.historyList.innerHTML = '<div style="padding:36px 12px; text-align:center; color:var(--ink-muted); font-size:13.5px;">此分類暫無紀錄。完成單題或批量批改後，系統會自動按滿分／部分正確／需要跟進分類保存。</div>';
     return;
   }
 
   els.historyList.innerHTML = items
     .map(item => {
+      const m = classifyMasteryClient(item.result?.percentage);
       const timeStr = new Date(item.createdAt).toLocaleString('zh-HK', {
         month: 'short',
         day: 'numeric',
@@ -1804,10 +2126,10 @@ function renderHistoryDrawer() {
         <button type="button" class="history-item" data-hid="${escapeHtml(item.id)}">
           <div class="history-top">
             <span class="history-topic">${escapeHtml(item.result?.detectedTopic || item.question?.title || '數學練習')}</span>
-            <span class="history-score">${item.result?.scoreEarned ?? 0}/${item.result?.maxMarks ?? 5} 分</span>
+            <span class="mastery-pill ${m.cls}">${m.icon} ${item.result?.scoreEarned ?? 0}/${item.result?.maxMarks ?? 5} (${item.result?.percentage ?? 0}%)</span>
           </div>
-          <div class="history-snippet">${escapeHtml((item.question?.prompt || '').replace(/\$/g, ''))}</div>
-          <div class="history-time">${escapeHtml(timeStr)} · ${escapeHtml(item.gradingMethod || 'AI 改卷')}</div>
+          <div class="history-snippet">${escapeHtml((item.question?.prompt || item.result?.detectedQuestion || '').replace(/\$/g, ''))}</div>
+          <div class="history-time">${escapeHtml(timeStr)} · ${escapeHtml(item.gradingMethod || 'AI 改卷')} · ${escapeHtml(m.short)}</div>
         </button>
       `;
     })
@@ -1817,25 +2139,22 @@ function renderHistoryDrawer() {
     btn.addEventListener('click', () => {
       const item = state.history.find(h => h.id === btn.dataset.hid);
       if (!item) return;
-      state.mode = 'generated';
-      state.activeQuestion = item.question;
+      state.currentBatchItems = [];
+      state.activeFollowUpQuestion = item.question?.isGenerated ? item.question : null;
       state.chain = [{ label: item.roundLabel || '歷史題目', question: item.question, result: item.result, driveSynced: false }];
       state.activeChainIndex = 0;
-      els.panelBank.hidden = true;
-      els.panelCustom.hidden = true;
+      renderFollowupQuestionBox();
       renderChainBar();
-      renderActiveQuestionCard();
-      rebuildSelfCheckPanel();
-      renderGradingReport(item.result, { ok: false, skipped: true });
+      renderGradingReport(item.result, { ok: false, skipped: true }, item.question);
       els.historyDrawer.hidden = true;
     });
   });
 }
 
 // ================= EVENT BINDINGS =================
-function bindDropzone(zoneEl, inputEl, targetKey) {
-  inputEl.addEventListener('change', e => {
-    handleImageFiles(e.target.files, targetKey);
+function bindDropzone(zoneEl, inputEl, onFiles) {
+  inputEl.addEventListener('change', async e => {
+    await onFiles(e.target.files);
     inputEl.value = '';
   });
   zoneEl.addEventListener('dragover', e => {
@@ -1843,74 +2162,76 @@ function bindDropzone(zoneEl, inputEl, targetKey) {
     zoneEl.classList.add('is-dragover');
   });
   zoneEl.addEventListener('dragleave', () => zoneEl.classList.remove('is-dragover'));
-  zoneEl.addEventListener('drop', e => {
+  zoneEl.addEventListener('drop', async e => {
     e.preventDefault();
     zoneEl.classList.remove('is-dragover');
-    handleImageFiles(e.dataTransfer?.files, targetKey);
+    await onFiles(e.dataTransfer?.files);
   });
 }
 
 function bindEvents() {
   // Login
   els.loginTabStudent.addEventListener('click', () => setLoginRoleTab('student'));
-  els.loginTabTeacher.addEventListener('click', () => setLoginRoleTab('teacher'));
+  els.loginTabStaff.addEventListener('click', () => setLoginRoleTab('staff'));
   els.loginForm.addEventListener('submit', handleLoginSubmit);
   els.btnLogout.addEventListener('click', () => handleLogout());
 
-  // Main workspace tabs
-  els.tabBank.addEventListener('click', () => {
-    state.chain = [];
-    state.activeChainIndex = -1;
-    state.activeQuestion = SAMPLE_QUESTIONS.find(q => q.id === state.selectedSampleId) || SAMPLE_QUESTIONS[0];
-    setMode('bank');
-    renderChainBar();
-    renderSampleQuestionList();
-  });
-  els.tabCustom.addEventListener('click', () => {
-    state.chain = [];
-    state.activeChainIndex = -1;
-    setMode('custom');
-    renderChainBar();
-  });
+  // Single vs Batch grading tabs
+  els.tabModeSingle.addEventListener('click', () => setGradingTab('single'));
+  els.tabModeBatch.addEventListener('click', () => setGradingTab('batch'));
 
-  els.customMarkingScheme.addEventListener('input', () => { if (state.gradingMode === 'self') rebuildSelfCheckPanel(); });
-  els.customMarks.addEventListener('input', () => { if (state.gradingMode === 'self') rebuildSelfCheckPanel(); });
-  els.tabGradeAi.addEventListener('click', () => setGradingMode('ai'));
-  els.tabGradeSelf.addEventListener('click', () => setGradingMode('self'));
-  els.btnSubmitSelf.addEventListener('click', handleSelfCheckSubmit);
-
-  els.filterLevel.addEventListener('change', () => { state.filterLevel = els.filterLevel.value; renderSampleQuestionList(); });
-  els.filterStrand.addEventListener('change', () => { state.filterStrand = els.filterStrand.value; renderSampleQuestionList(); });
+  // Follow-up box controls
   els.btnToggleHint.addEventListener('click', () => {
-    const willShow = els.activeQHintContent.hidden;
-    els.activeQHintContent.hidden = !willShow;
+    const willShow = els.followupQHintContent.hidden;
+    els.followupQHintContent.hidden = !willShow;
     els.btnToggleHint.textContent = willShow ? '隱藏解題提示' : '顯示解題提示';
   });
-
-  els.btnResetChain.addEventListener('click', () => {
+  els.btnExitFollowup.addEventListener('click', () => {
+    state.activeFollowUpQuestion = null;
     state.chain = [];
     state.activeChainIndex = -1;
-    state.activeQuestion = SAMPLE_QUESTIONS.find(q => q.id === state.selectedSampleId) || SAMPLE_QUESTIONS[0];
-    setMode('bank');
-    clearStudentInputs();
+    clearSingleUploadsAndInputs();
+    renderFollowupQuestionBox();
     renderChainBar();
-    renderSampleQuestionList();
+    showEmptyReport();
+  });
+  els.btnResetChain.addEventListener('click', () => {
+    state.activeFollowUpQuestion = null;
+    state.chain = [];
+    state.activeChainIndex = -1;
+    state.currentBatchItems = [];
+    clearAllUploadsAndInputs();
+    renderFollowupQuestionBox();
+    renderChainBar();
     showEmptyReport();
   });
 
-  bindDropzone(els.dropzoneQuestion, els.inputQuestionFiles, 'question');
-  bindDropzone(els.dropzoneAnswer, els.inputAnswerFiles, 'answer');
+  // Upload dropzones
+  bindDropzone(els.dropzoneAnswer, els.inputAnswerFiles, async files => {
+    await prepareUploadedFiles(files, state.singleFiles, 4, els.submitError);
+    renderSingleThumbs();
+  });
+  bindDropzone(els.dropzoneBatch, els.inputBatchFiles, async files => {
+    await prepareUploadedFiles(files, state.batchFiles, 16, els.batchError);
+    renderBatchFileList();
+  });
 
-  document.addEventListener('paste', e => {
+  // Paste screenshot directly into active tab
+  document.addEventListener('paste', async e => {
     if (!state.user) return;
     const items = Array.from(e.clipboardData?.items || []);
     const imgFiles = items.filter(i => i.type.startsWith('image/')).map(i => i.getAsFile()).filter(Boolean);
     if (!imgFiles.length) return;
-    const isCustomFocused = document.activeElement === els.customQuestionText;
-    handleImageFiles(imgFiles, isCustomFocused ? 'question' : 'answer');
+    if (state.gradingTab === 'batch') {
+      await prepareUploadedFiles(imgFiles, state.batchFiles, 16, els.batchError);
+      renderBatchFileList();
+    } else {
+      await prepareUploadedFiles(imgFiles, state.singleFiles, 4, els.submitError);
+      renderSingleThumbs();
+    }
   });
 
-  [els.studentSteps, els.studentFinalAnswer, els.customQuestionText].forEach(el => {
+  [els.studentSteps, els.studentFinalAnswer].forEach(el => {
     el.addEventListener('focus', () => (state.lastFocusedInput = el));
   });
 
@@ -1927,18 +2248,34 @@ function bindEvents() {
   });
 
   els.btnGrade.addEventListener('click', handleGradeSubmit);
+  els.btnGradeBatch.addEventListener('click', handleBatchGradeSubmit);
   document.querySelectorAll('.similar-btn').forEach(btn => {
-    btn.addEventListener('click', () => handleGenerateSimilar(btn.dataset.diff || 'same'));
+    btn.addEventListener('click', () => handleManualGenerateSimilar(btn.dataset.diff || 'same'));
   });
 
   els.btnExportCurrentPdf.addEventListener('click', () => {
+    if (state.currentBatchItems.length > 0) {
+      exportPdfMistakeNotebook(state.currentBatchItems, `批量批改與訂正報告（共 ${state.currentBatchItems.length} 題）`);
+      return;
+    }
     const gradedChain = state.chain.filter(n => n.result);
     if (gradedChain.length > 0) {
-      exportPdfMistakeNotebook(gradedChain, gradedChain.length > 1 ? '類題練習鏈與訂正報告' : '數學改卷與訂正報告');
+      exportPdfMistakeNotebook(gradedChain, gradedChain.length > 1 ? '跟進類題練習鏈報告' : '數學改卷與訂正報告');
     }
   });
 
-  // Teacher: Students Modal
+  // Admin: Teachers Modal
+  els.btnOpenTeachers.addEventListener('click', () => {
+    els.teacherNotice.hidden = true;
+    els.teachersModal.hidden = false;
+    loadTeachersRoster();
+  });
+  els.btnCloseTeachers.addEventListener('click', () => (els.teachersModal.hidden = true));
+  els.btnDoneTeachers.addEventListener('click', () => (els.teachersModal.hidden = true));
+  els.teachersModal.addEventListener('click', e => { if (e.target === els.teachersModal) els.teachersModal.hidden = true; });
+  els.formAddTeacher.addEventListener('submit', handleAddTeacher);
+
+  // Staff: Students Modal
   els.btnOpenStudents.addEventListener('click', () => {
     els.stuNotice.hidden = true;
     setStudentsTab('single');
@@ -1951,6 +2288,7 @@ function bindEvents() {
   els.tabStuSingle.addEventListener('click', () => setStudentsTab('single'));
   els.tabStuBulk.addEventListener('click', () => setStudentsTab('bulk'));
   els.formAddStudent.addEventListener('submit', handleAddSingleStudent);
+  els.stuFilterOwner.addEventListener('change', renderStudentsTable);
   els.stuFilterClass.addEventListener('change', renderStudentsTable);
   els.stuSearchInput.addEventListener('input', renderStudentsTable);
   els.btnRunBulkImport.addEventListener('click', handleBulkImportStudents);
@@ -1958,7 +2296,7 @@ function bindEvents() {
   els.btnBackupUsersDrive.addEventListener('click', () => handleDriveRosterSync('backup'));
   els.btnRestoreUsersDrive.addEventListener('click', () => handleDriveRosterSync('restore'));
 
-  // Teacher: Settings Modal
+  // Admin: Settings Modal
   els.btnOpenSettings.addEventListener('click', () => openSettingsModal('ai'));
   els.driveBarStatus.addEventListener('click', () => openSettingsModal('gdrive'));
   els.tabCfgAi.addEventListener('click', () => setSettingsTab('ai'));
@@ -1973,7 +2311,7 @@ function bindEvents() {
     r.addEventListener('change', () => syncProviderFields(r.value));
   });
 
-  // Teacher: Analytics Modal
+  // Staff: Analytics Modal
   els.btnOpenAnalytics.addEventListener('click', () => {
     els.analyticsModal.hidden = false;
     loadAndRenderAnalytics();
@@ -1981,6 +2319,7 @@ function bindEvents() {
   els.btnCloseAnalytics.addEventListener('click', () => (els.analyticsModal.hidden = true));
   els.btnDoneAnalytics.addEventListener('click', () => (els.analyticsModal.hidden = true));
   els.analyticsModal.addEventListener('click', e => { if (e.target === els.analyticsModal) els.analyticsModal.hidden = true; });
+  els.analyticsScopeFilter.addEventListener('change', loadAndRenderAnalytics);
   els.analyticsClassFilter.addEventListener('change', loadAndRenderAnalytics);
   els.analyticsStudentSearch.addEventListener('input', loadAndRenderAnalytics);
   els.btnSyncAllDrive.addEventListener('click', handleSyncAllToDrive);
@@ -1999,21 +2338,32 @@ function bindEvents() {
   els.passwordModal.addEventListener('click', e => { if (e.target === els.passwordModal) els.passwordModal.hidden = true; });
   els.formChangePwd.addEventListener('submit', handleChangePassword);
 
-  // History drawer
+  // 3-Tier History Drawer
   els.btnOpenHistory.addEventListener('click', () => {
     renderHistoryDrawer();
     els.historyDrawer.hidden = false;
   });
-  els.historyFilter.addEventListener('change', renderHistoryDrawer);
+  els.historyTabs.querySelectorAll('.drawer-tab').forEach(btn => {
+    btn.addEventListener('click', () => {
+      state.historyFilter = btn.dataset.hfilter || 'all';
+      renderHistoryDrawer();
+    });
+  });
   els.btnExportHistoryPdf.addEventListener('click', () => {
     const items = getFilteredHistory();
-    const label = els.historyFilter.value === 'mistakes' ? '個人未滿分錯題本' : '個人數學練習與訂正本';
-    exportPdfMistakeNotebook(items, label);
+    const titles = {
+      all: '全部數學練習與訂正本',
+      followup: '需要跟進錯題本（低於 50%）',
+      partial: '部分正確錯題本（50%–99%）',
+      full: '完全正確滿分紀錄本'
+    };
+    exportPdfMistakeNotebook(items, titles[state.historyFilter] || titles.all);
   });
   els.btnCloseHistory.addEventListener('click', () => (els.historyDrawer.hidden = true));
   els.btnDoneHistory.addEventListener('click', () => (els.historyDrawer.hidden = true));
   els.historyDrawer.addEventListener('click', e => { if (e.target === els.historyDrawer) els.historyDrawer.hidden = true; });
   els.btnClearHistory.addEventListener('click', () => {
+    if (!confirm('確定要清除本地錯題本紀錄嗎？（已同步至學校 Google Drive 的紀錄不受影響）')) return;
     state.history = [];
     persistUserHistory();
     renderHistoryDrawer();
@@ -2022,14 +2372,11 @@ function bindEvents() {
 
 // ================= BOOTSTRAP =================
 async function bootstrap() {
-  populateCustomTopicSelect();
-  renderSampleQuestionList();
-  renderActiveQuestionCard();
-  rebuildSelfCheckPanel();
   bindEvents();
   setLoginRoleTab('student');
+  setGradingTab('single');
+  renderFollowupQuestionBox();
 
-  // Load public branding
   try {
     const pub = await parseJsonSafe(await fetch('/api/public-info'));
     if (pub.ok && pub.schoolName) applyBrandName(pub.schoolName);
@@ -2037,7 +2384,6 @@ async function bootstrap() {
     // ignore
   }
 
-  // Restore active session if token exists
   if (state.token) {
     try {
       const resp = await apiFetch('/api/auth/me');
@@ -2052,7 +2398,7 @@ async function bootstrap() {
         return;
       }
     } catch {
-      // fall through to login screen
+      // fall through
     }
     state.token = '';
     localStorage.removeItem(STORAGE_TOKEN_KEY);
