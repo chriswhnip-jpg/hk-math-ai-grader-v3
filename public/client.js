@@ -55,7 +55,6 @@ const els = {
   loginPassword: $('login-password'),
   loginError: $('login-error'),
   btnLoginSubmit: $('btn-login-submit'),
-  loginHintBox: $('login-hint-box'),
 
   // Header & User bar
   btnOpenTeachers: $('btn-open-teachers'),
@@ -403,15 +402,10 @@ function setLoginRoleTab(role) {
   els.loginTabStudent.setAttribute('aria-selected', String(!isStaff));
   els.loginTabStaff.classList.toggle('is-active', isStaff);
   els.loginTabStaff.setAttribute('aria-selected', String(isStaff));
-  els.loginUserLabel.textContent = isStaff
-    ? '教師／管理員登入帳號（例：teacher 或 cyhui）'
-    : '學生登入帳號（班別＋班號，例：5C01）';
-  els.loginUsername.placeholder = isStaff ? '輸入教師或管理員帳號' : '例如 5C01';
-  els.loginPassword.placeholder = isStaff ? '輸入密碼' : '預設為 YCK＋班別＋班號（例：YCK5C01）';
+  els.loginUserLabel.textContent = '登入帳號';
+  els.loginUsername.placeholder = '輸入帳號';
+  els.loginPassword.placeholder = '輸入密碼';
   els.btnLoginSubmit.textContent = isStaff ? '登入教師／管理員工作台' : '登入開始練習';
-  els.loginHintBox.innerHTML = isStaff
-    ? '管理員可管理全部老師、學生及系統設定；數學科老師可直接以專屬帳號登入查看統計、新增或刪除學生帳戶。'
-    : '學生帳戶僅由數學科老師開立；預設帳號為「班別＋班號」（例：5C01），預設密碼為「YCK＋班別＋班號」（例：YCK5C01）。如忘記密碼請聯絡任教老師。';
   els.loginError.hidden = true;
 }
 
