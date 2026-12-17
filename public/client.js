@@ -22,6 +22,8 @@ const state = {
   serverStatus: null,
   history: [],
   historyFilter: 'all', // 'all' | 'followup' | 'partial' | 'full'
+  historyTopic: 'all',
+  historyDifficulty: 'all', // 'all' | 'easy' | 'medium' | 'hard'
 
   // Current batch or single report display state
   currentBatchItems: [], // [{ question, result, driveSynced }]
@@ -255,6 +257,12 @@ const els = {
   hcountFollowup: $('hcount-followup'),
   hcountPartial: $('hcount-partial'),
   hcountFull: $('hcount-full'),
+  historyTopicFilter: $('history-topic-filter'),
+  historyDiffTabs: $('history-diff-tabs'),
+  hdcountEasy: $('hdcount-easy'),
+  hdcountMedium: $('hdcount-medium'),
+  hdcountHard: $('hdcount-hard'),
+  historyMistakeSummary: $('history-mistake-summary'),
   historyFilterDesc: $('history-filter-desc'),
   btnExportHistoryPdf: $('btn-export-history-pdf'),
   btnCloseHistory: $('btn-close-history'),
@@ -1419,16 +1427,28 @@ function exportPdfMistakeNotebook(entries, subtitle = '個人數學錯題訂正�
   const dateStr = new Date().toLocaleDateString('zh-HK', { year: 'numeric', month: 'long', day: 'numeric' });
   const brand = state.schoolName ? `${state.schoolName} · 數理閱卷室` : '數理閱卷室';
 
+  const summary = summarizeCommonMistakes(entries);
+  const summaryHtml = summary.mistakeCount > 0
+    ? `
+      <div class="pn-card" style="background:#f8fafc; border-color:#cbd5e1;">
+        <div class="pn-card-head"><span>📊 常犯錯誤總結（共 ${summary.mistakeCount} 題未滿分）</span><span>淺 ${summary.byDiff.easy.count} 題 · 中 ${summary.byDiff.medium.count} 題 · 深 ${summary.byDiff.hard.count} 題</span></div>
+        ${summary.topTags.length ? `<div class="pn-section-label">【高頻常犯錯因】</div><div class="pn-box">${summary.topTags.map(t => `${escapeHtml(t.tag)}（${t.count} 次）`).join('、')}</div>` : ''}
+        ${summary.focusList.length ? `<div class="pn-section-label">【重點改進建議】</div><div class="pn-box">${summary.focusList.map((f, i) => `${i + 1}. ${escapeHtml(f)}`).join('\n')}</div>` : ''}
+      </div>
+    `
+    : '';
+
   const cardsHtml = entries
     .map((entry, idx) => {
       const q = entry.question || {};
       const r = entry.result || {};
       const mastery = classifyMasteryClient(r.percentage);
+      const diff = classifyDifficultyClient(entry);
       const errTags = Array.isArray(r.errorTags) && r.errorTags.length > 0 ? r.errorTags.join('、') : '無明顯錯因';
       return `
         <article class="pn-card">
           <div class="pn-card-head">
-            <span>第 ${idx + 1} 題 · ${escapeHtml(r.detectedTopic || q.topicName || q.title || '中學數學（必修部分）')}</span>
+            <span>第 ${idx + 1} 題 · ${escapeHtml(getHistoryTopicName(entry))} · 程度：${escapeHtml(diff.fullLabel)}</span>
             <span>${r.scoreEarned ?? 0} / ${r.maxMarks ?? q.marks ?? 5} 分（${r.percentage ?? 0}% · ${escapeHtml(mastery.short)}）</span>
           </div>
           <div class="pn-section-label">【題目】</div>
@@ -1457,6 +1477,7 @@ function exportPdfMistakeNotebook(entries, subtitle = '個人數學錯題訂正�
       </div>
       <div class="pn-meta">香港中學數學（必修部分）</div>
     </div>
+    ${summaryHtml}
     ${cardsHtml}
   `;
 
@@ -2171,64 +2192,314 @@ async function handleChangePassword(e) {
   }
 }
 
-// ================= REQUIREMENT 6: 3-TIER PERSONAL MISTAKE NOTEBOOK DRAWER =================
-function getFilteredHistory() {
+// ================= REQUIREMENT 6: 3-TIER PERSONAL MISTAKE NOTEBOOK DRAWER (BY TOPIC + 淺中深 + COMMON MISTAKES) =================
+function getHistoryTopicName(item) {
+  return String(item?.result?.detectedTopic || item?.question?.topicName || item?.question?.title || '中學數學（必修部分）').trim() || '中學數學（必修部分）';
+}
+
+function classifyDifficultyClient(item) {
+  const r = item?.result || {};
+  const q = item?.question || {};
+  const raw = `${r.difficultyLevel || ''} ${r.difficultyName || ''} ${q.difficultyLabel || ''}`.trim().toLowerCase();
+  if (/easy|basic|淺|基礎|鞏固/.test(raw)) {
+    return { level: 'easy', short: '淺', fullLabel: '淺（基礎）', cls: 'is-easy', order: 0 };
+  }
+  if (/hard|advanced|challenge|深|進階|挑戰|高階/.test(raw)) {
+    return { level: 'hard', short: '深', fullLabel: '深（進階）', cls: 'is-hard', order: 2 };
+  }
+  if (/medium|standard|moderate|中|標準|同級/.test(raw)) {
+    return { level: 'medium', short: '中', fullLabel: '中（標準）', cls: 'is-medium', order: 1 };
+  }
+  const m = Number(r.maxMarks ?? q.marks ?? 5);
+  if (m <= 3) return { level: 'easy', short: '淺', fullLabel: '淺（基礎）', cls: 'is-easy', order: 0 };
+  if (m >= 7) return { level: 'hard', short: '深', fullLabel: '深（進階）', cls: 'is-hard', order: 2 };
+  return { level: 'medium', short: '中', fullLabel: '中（標準）', cls: 'is-medium', order: 1 };
+}
+
+function summarizeCommonMistakes(items) {
+  const byDiff = {
+    easy: { count: 0, totalPct: 0, mistakes: 0 },
+    medium: { count: 0, totalPct: 0, mistakes: 0 },
+    hard: { count: 0, totalPct: 0, mistakes: 0 }
+  };
+  const tagCounts = new Map();
+  const focusSeen = new Set();
+  const focusList = [];
+  let mistakeCount = 0;
+
+  for (const item of items || []) {
+    const r = item?.result || {};
+    const pct = Number(r.percentage ?? 0);
+    const diff = classifyDifficultyClient(item);
+    const bucket = byDiff[diff.level] || byDiff.medium;
+    bucket.count++;
+    bucket.totalPct += pct;
+
+    if (pct < 100) {
+      mistakeCount++;
+      bucket.mistakes++;
+      const tags = Array.isArray(r.errorTags) ? r.errorTags : [];
+      for (const rawTag of tags) {
+        const tag = String(rawTag || '').trim();
+        if (!tag || /未啟用 AI|無明顯錯因/.test(tag)) continue;
+        tagCounts.set(tag, (tagCounts.get(tag) || 0) + 1);
+      }
+      const focus = String(r.nextPracticeFocus || '').trim();
+      if (focus && !focusSeen.has(focus) && focusList.length < 3) {
+        focusSeen.add(focus);
+        focusList.push(focus);
+      }
+    }
+  }
+
+  const topTags = Array.from(tagCounts.entries())
+    .map(([tag, count]) => ({ tag, count }))
+    .sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag))
+    .slice(0, 5);
+
+  for (const key of ['easy', 'medium', 'hard']) {
+    const b = byDiff[key];
+    b.avgPct = b.count > 0 ? Math.round(b.totalPct / b.count) : null;
+  }
+
+  return { totalCount: (items || []).length, mistakeCount, topTags, byDiff, focusList };
+}
+
+function getMasteryAndTopicFilteredHistory() {
   const f = state.historyFilter || 'all';
-  if (f === 'all') return state.history;
-  return state.history.filter(item => classifyMasteryClient(item.result?.percentage).level === f);
+  const topic = state.historyTopic || 'all';
+  return state.history.filter(item => {
+    const okMastery = f === 'all' || classifyMasteryClient(item.result?.percentage).level === f;
+    const okTopic = topic === 'all' || getHistoryTopicName(item) === topic;
+    return okMastery && okTopic;
+  });
+}
+
+function getFilteredHistory() {
+  const diffFilter = state.historyDifficulty || 'all';
+  return getMasteryAndTopicFilteredHistory().filter(item => {
+    return diffFilter === 'all' || classifyDifficultyClient(item).level === diffFilter;
+  });
+}
+
+function renderMistakeSummaryCard(scopeItems) {
+  if (!els.historyMistakeSummary) return;
+  if (!scopeItems || scopeItems.length === 0) {
+    els.historyMistakeSummary.hidden = true;
+    return;
+  }
+
+  const summary = summarizeCommonMistakes(scopeItems);
+  const scopeLabel = state.historyTopic === 'all' ? '全部課題' : state.historyTopic;
+  const maxTagCount = summary.topTags[0]?.count || 1;
+
+  const tagsHtml = summary.topTags.length > 0
+    ? `<div class="mistake-tag-bars">
+        ${summary.topTags
+          .map(t => {
+            const w = Math.max(18, Math.round((t.count / maxTagCount) * 100));
+            return `
+              <div class="mistake-tag-row">
+                <span class="mistake-tag-name">${escapeHtml(t.tag)}</span>
+                <div class="mistake-tag-track"><div class="mistake-tag-fill" style="width:${w}%;"></div></div>
+                <span class="mistake-tag-count">${t.count} 次</span>
+              </div>
+            `;
+          })
+          .join('')}
+      </div>`
+    : summary.mistakeCount === 0
+    ? '<div class="mistake-summary-ok">🎉 此範圍暫無失分紀錄，繼續保持！</div>'
+    : '<div style="font-size:12px; color:var(--ink-secondary);">暫無足夠錯因標籤，請參閱下方各題評語與改進重點。</div>';
+
+  const diffGridHtml = `
+    <div class="mistake-diff-grid">
+      ${[
+        { key: 'easy', label: '淺（基礎）', cls: 'is-easy' },
+        { key: 'medium', label: '中（標準）', cls: 'is-medium' },
+        { key: 'hard', label: '深（進階）', cls: 'is-hard' }
+      ]
+        .map(d => {
+          const b = summary.byDiff[d.key];
+          return `
+            <div class="mistake-diff-cell ${d.cls}">
+              <div class="mistake-diff-title">${d.label}</div>
+              <div class="mistake-diff-val">${b.count} 題 · ${b.avgPct !== null ? `${b.avgPct}%` : '—'}</div>
+            </div>
+          `;
+        })
+        .join('')}
+    </div>
+  `;
+
+  const focusHtml = summary.focusList.length > 0
+    ? `<ul class="mistake-focus-list">${summary.focusList.map(f => `<li>${escapeHtml(f)}</li>`).join('')}</ul>`
+    : '';
+
+  els.historyMistakeSummary.hidden = false;
+  els.historyMistakeSummary.innerHTML = `
+    <div class="mistake-summary-head">
+      <span>📊 常犯錯誤總結 · ${escapeHtml(scopeLabel)}</span>
+      <span class="mistake-summary-stat">${summary.mistakeCount > 0 ? `${summary.mistakeCount} / ${summary.totalCount} 題需訂正` : `共 ${summary.totalCount} 題滿分`}</span>
+    </div>
+    ${tagsHtml}
+    ${diffGridHtml}
+    ${focusHtml}
+  `;
 }
 
 function renderHistoryDrawer() {
   els.historyCount.textContent = String(state.history.length);
 
   let cFull = 0, cPartial = 0, cFollowup = 0;
+  const topicCounts = new Map();
   for (const item of state.history) {
     const m = classifyMasteryClient(item.result?.percentage);
     if (m.level === 'full') cFull++;
     else if (m.level === 'partial') cPartial++;
     else cFollowup++;
+    const tName = getHistoryTopicName(item);
+    topicCounts.set(tName, (topicCounts.get(tName) || 0) + 1);
   }
   els.hcountAll.textContent = String(state.history.length);
   els.hcountFollowup.textContent = String(cFollowup);
   els.hcountPartial.textContent = String(cPartial);
   els.hcountFull.textContent = String(cFull);
 
+  // Sync topic dropdown options
+  if (els.historyTopicFilter) {
+    const sortedTopics = Array.from(topicCounts.entries()).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+    if (state.historyTopic !== 'all' && !topicCounts.has(state.historyTopic)) {
+      state.historyTopic = 'all';
+    }
+    els.historyTopicFilter.innerHTML = [
+      `<option value="all">全部課題（${state.history.length}）</option>`,
+      ...sortedTopics.map(([t, cnt]) => `<option value="${escapeHtml(t)}">${escapeHtml(t)}（${cnt}）</option>`)
+    ].join('');
+    els.historyTopicFilter.value = state.historyTopic;
+  }
+
+  // Update difficulty counts within current mastery + topic scope
+  const scopeItems = getMasteryAndTopicFilteredHistory();
+  let dEasy = 0, dMed = 0, dHard = 0;
+  for (const item of scopeItems) {
+    const d = classifyDifficultyClient(item).level;
+    if (d === 'easy') dEasy++;
+    else if (d === 'hard') dHard++;
+    else dMed++;
+  }
+  if (els.hdcountEasy) els.hdcountEasy.textContent = String(dEasy);
+  if (els.hdcountMedium) els.hdcountMedium.textContent = String(dMed);
+  if (els.hdcountHard) els.hdcountHard.textContent = String(dHard);
+
   const descMap = {
     all: '全部作答紀錄',
-    followup: '需要跟進（得分低於 50%，建議即時重做類題）',
-    partial: '部分正確（得分 50% 以上但未滿分）',
+    followup: '需要跟進（低於 50%）',
+    partial: '部分正確（50%–99%）',
     full: '完全正確（滿分 100%）'
   };
-  els.historyFilterDesc.textContent = descMap[state.historyFilter] || descMap.all;
+  const diffDescMap = { all: '', easy: ' · 淺（基礎）', medium: ' · 中（標準）', hard: ' · 深（進階）' };
+  const topicDesc = state.historyTopic === 'all' ? '' : ` · ${state.historyTopic}`;
+  els.historyFilterDesc.textContent = `${descMap[state.historyFilter] || descMap.all}${topicDesc}${diffDescMap[state.historyDifficulty] || ''}`;
 
   els.historyTabs.querySelectorAll('.drawer-tab').forEach(btn => {
     btn.classList.toggle('is-active', btn.dataset.hfilter === state.historyFilter);
   });
+  if (els.historyDiffTabs) {
+    els.historyDiffTabs.querySelectorAll('.diff-chip').forEach(btn => {
+      btn.classList.toggle('is-active', btn.dataset.hdiff === state.historyDifficulty);
+    });
+  }
 
   const items = getFilteredHistory();
+  renderMistakeSummaryCard(items);
+
   if (items.length === 0) {
-    els.historyList.innerHTML = '<div style="padding:36px 12px; text-align:center; color:var(--ink-muted); font-size:13.5px;">此分類暫無紀錄。完成單題或批量批改後，系統會自動按滿分／部分正確／需要跟進分類保存。</div>';
+    els.historyList.innerHTML = '<div style="padding:32px 12px; text-align:center; color:var(--ink-muted); font-size:13.5px;">此分類暫無紀錄。完成單題或批量批改後，系統會自動按課題、淺中深程度及常犯錯誤整理保存。</div>';
     return;
   }
 
-  els.historyList.innerHTML = items
-    .map(item => {
-      const m = classifyMasteryClient(item.result?.percentage);
-      const timeStr = new Date(item.createdAt).toLocaleString('zh-HK', {
-        month: 'short',
-        day: 'numeric',
-        hour: '2-digit',
-        minute: '2-digit'
-      });
+  // Group items by Topic -> then by Difficulty (淺 / 中 / 深)
+  const topicGroups = new Map();
+  for (const item of items) {
+    const tName = getHistoryTopicName(item);
+    if (!topicGroups.has(tName)) topicGroups.set(tName, []);
+    topicGroups.get(tName).push(item);
+  }
+
+  const diffTiers = [
+    { level: 'easy', label: '淺（基礎）', cls: 'is-easy' },
+    { level: 'medium', label: '中（標準）', cls: 'is-medium' },
+    { level: 'hard', label: '深（進階）', cls: 'is-hard' }
+  ];
+
+  els.historyList.innerHTML = Array.from(topicGroups.entries())
+    .map(([topicName, tItems]) => {
+      const tSummary = summarizeCommonMistakes(tItems);
+      const tAvg = Math.round(tItems.reduce((acc, it) => acc + Number(it.result?.percentage ?? 0), 0) / tItems.length);
+      const topErrText = tSummary.topTags.length > 0
+        ? `常犯錯誤：${tSummary.topTags.slice(0, 2).map(x => `${x.tag}(${x.count})`).join('、')}`
+        : (tSummary.mistakeCount === 0 ? '全部滿分' : '點擊題目查看詳情');
+
+      const tiersHtml = diffTiers
+        .map(tier => {
+          const tierItems = tItems.filter(it => classifyDifficultyClient(it).level === tier.level);
+          if (tierItems.length === 0) return '';
+
+          const cardsHtml = tierItems
+            .map(item => {
+              const m = classifyMasteryClient(item.result?.percentage);
+              const timeStr = new Date(item.createdAt).toLocaleString('zh-HK', {
+                month: 'short',
+                day: 'numeric',
+                hour: '2-digit',
+                minute: '2-digit'
+              });
+              const errTags = Array.isArray(item.result?.errorTags)
+                ? item.result.errorTags.filter(t => t && !/未啟用 AI/.test(t)).slice(0, 2)
+                : [];
+              const errHtml = errTags.length > 0
+                ? `<div class="history-err-tags">${errTags.map(t => `<span class="history-err-chip">${escapeHtml(t)}</span>`).join('')}</div>`
+                : '';
+
+              return `
+                <button type="button" class="history-item" data-hid="${escapeHtml(item.id)}">
+                  <div class="history-top">
+                    <span class="diff-badge ${tier.cls}">${tier.label}</span>
+                    <span class="mastery-pill ${m.cls}">${m.icon} ${item.result?.scoreEarned ?? 0}/${item.result?.maxMarks ?? 5} (${item.result?.percentage ?? 0}%)</span>
+                  </div>
+                  <div class="history-snippet">${escapeHtml((item.question?.prompt || item.result?.detectedQuestion || '').replace(/\$/g, ''))}</div>
+                  ${errHtml}
+                  <div class="history-time">${escapeHtml(timeStr)} · ${escapeHtml(item.gradingMethod || 'AI 改卷')} · ${escapeHtml(m.short)}</div>
+                </button>
+              `;
+            })
+            .join('');
+
+          return `
+            <div class="history-diff-section">
+              <div class="history-diff-heading">
+                <span class="diff-dot ${tier.cls}"></span>
+                <span>${tier.label}</span>
+                <span class="history-diff-count">${tierItems.length} 題</span>
+              </div>
+              <div class="history-diff-items">${cardsHtml}</div>
+            </div>
+          `;
+        })
+        .join('');
+
       return `
-        <button type="button" class="history-item" data-hid="${escapeHtml(item.id)}">
-          <div class="history-top">
-            <span class="history-topic">${escapeHtml(item.result?.detectedTopic || item.question?.title || '數學練習')}</span>
-            <span class="mastery-pill ${m.cls}">${m.icon} ${item.result?.scoreEarned ?? 0}/${item.result?.maxMarks ?? 5} (${item.result?.percentage ?? 0}%)</span>
+        <section class="history-topic-group">
+          <div class="history-topic-head">
+            <div class="history-topic-title-row">
+              <span class="history-topic-name">${escapeHtml(topicName)}</span>
+              <span class="history-topic-meta">${tItems.length} 題 · 平均 ${tAvg}%</span>
+            </div>
+            <div class="history-topic-err">${escapeHtml(topErrText)}</div>
           </div>
-          <div class="history-snippet">${escapeHtml((item.question?.prompt || item.result?.detectedQuestion || '').replace(/\$/g, ''))}</div>
-          <div class="history-time">${escapeHtml(timeStr)} · ${escapeHtml(item.gradingMethod || 'AI 改卷')} · ${escapeHtml(m.short)}</div>
-        </button>
+          <div class="history-topic-body">${tiersHtml}</div>
+        </section>
       `;
     })
     .join('');
@@ -2454,6 +2725,20 @@ function bindEvents() {
       renderHistoryDrawer();
     });
   });
+  if (els.historyTopicFilter) {
+    els.historyTopicFilter.addEventListener('change', () => {
+      state.historyTopic = els.historyTopicFilter.value || 'all';
+      renderHistoryDrawer();
+    });
+  }
+  if (els.historyDiffTabs) {
+    els.historyDiffTabs.querySelectorAll('.diff-chip').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.historyDifficulty = btn.dataset.hdiff || 'all';
+        renderHistoryDrawer();
+      });
+    });
+  }
   els.btnExportHistoryPdf.addEventListener('click', () => {
     const items = getFilteredHistory();
     const titles = {
@@ -2462,7 +2747,9 @@ function bindEvents() {
       partial: '部分正確錯題本（50%–99%）',
       full: '完全正確滿分紀錄本'
     };
-    exportPdfMistakeNotebook(items, titles[state.historyFilter] || titles.all);
+    const diffNames = { all: '', easy: '（淺）', medium: '（中）', hard: '（深）' };
+    const topicPart = state.historyTopic === 'all' ? '' : ` · ${state.historyTopic}`;
+    exportPdfMistakeNotebook(items, `${titles[state.historyFilter] || titles.all}${topicPart}${diffNames[state.historyDifficulty] || ''}`);
   });
   els.btnCloseHistory.addEventListener('click', () => (els.historyDrawer.hidden = true));
   els.btnDoneHistory.addEventListener('click', () => (els.historyDrawer.hidden = true));

@@ -836,7 +836,7 @@
   <div id="history-drawer" class="drawer-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="history-title">
     <div class="drawer">
       <div class="modal-header">
-        <h2 id="history-title">錯題本紀錄（三級掌握分類）</h2>
+        <h2 id="history-title">錯題本（按課題・淺中深・常犯錯誤總結）</h2>
         <button id="btn-close-history" type="button" class="close-btn" aria-label="關閉">&times;</button>
       </div>
       <div id="history-tabs" class="drawer-tabs" role="tablist">
@@ -845,13 +845,30 @@
         <button type="button" class="drawer-tab is-partial" data-hfilter="partial">◐ 部分 (<span id="hcount-partial">0</span>)</button>
         <button type="button" class="drawer-tab is-full" data-hfilter="full">✓ 滿分 (<span id="hcount-full">0</span>)</button>
       </div>
+      <div class="drawer-subfilters">
+        <div class="drawer-topic-row">
+          <label for="history-topic-filter" class="drawer-filter-label">課題：</label>
+          <select id="history-topic-filter" class="select drawer-topic-select">
+            <option value="all">全部課題</option>
+          </select>
+        </div>
+        <div id="history-diff-tabs" class="diff-filter-bar" role="tablist" aria-label="難度程度篩選">
+          <button type="button" class="diff-chip is-active" data-hdiff="all">全部程度</button>
+          <button type="button" class="diff-chip is-easy" data-hdiff="easy">淺（基礎）<span id="hdcount-easy">0</span></button>
+          <button type="button" class="diff-chip is-medium" data-hdiff="medium">中（標準）<span id="hdcount-medium">0</span></button>
+          <button type="button" class="diff-chip is-hard" data-hdiff="hard">深（進階）<span id="hdcount-hard">0</span></button>
+        </div>
+      </div>
       <div class="drawer-controls">
         <span id="history-filter-desc" style="font-size: 12px; color: var(--ink-secondary); font-weight: 600;">全部作答紀錄</span>
         <button id="btn-export-history-pdf" type="button" class="btn-primary" style="width: auto; padding: 7px 12px; font-size: 12.5px;">
           匯出目前分類 PDF
         </button>
       </div>
-      <div id="history-list" class="drawer-body"></div>
+      <div class="drawer-body">
+        <div id="history-mistake-summary" class="mistake-summary-card" hidden></div>
+        <div id="history-list" class="history-grouped-list"></div>
+      </div>
       <div class="modal-footer" style="justify-content: space-between;">
         <button id="btn-clear-history" type="button" class="btn-secondary" style="color: var(--danger-ink);">清除本地紀錄</button>
         <button id="btn-done-history" type="button" class="btn-secondary">完成</button>
