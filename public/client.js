@@ -1549,11 +1549,12 @@ async function handleAddTeacher(e) {
       body: JSON.stringify({
         studentName: els.newTName.value.trim(),
         username: els.newTUser.value.trim(),
-        password: els.newTPass.value.trim() || 'yckmc2026'
+        password: els.newTPass.value.trim() || 'math2026'
       })
     });
     const data = await parseJsonSafe(resp);
     if (!resp.ok || !data.ok) throw new Error(data.error || '新增教師失敗');
+
     els.teacherNotice.hidden = false;
     els.teacherNotice.textContent = `✓ 已建立教師帳戶「${data.teacher.studentName}」（帳號：${data.teacher.username}，初始密碼：${data.initialPassword}）。`;
     els.newTName.value = '';
@@ -1573,7 +1574,7 @@ async function handleTeacherRowAction(act, id, name) {
       if (!confirm(`確定要刪除教師「${name}」的帳戶嗎？`)) return;
       payload.action = 'delete';
     } else if (act === 'reset') {
-      const newPass = prompt(`請輸入教師「${name}」的新密碼（至少 4 位字元）：`, 'yckmc2026');
+      const newPass = prompt(`請輸入教師「${name}」的新密碼（至少 4 位字元）：`, 'math2026');
       if (!newPass) return;
       payload.action = 'reset-password';
       payload.newPassword = newPass.trim();
