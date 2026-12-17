@@ -42,13 +42,13 @@
 
       <form id="login-form" autocomplete="on">
         <div class="form-block">
-          <label for="login-username" class="field-label" id="login-user-label">學生登入帳號（由老師派發，例：4a01）</label>
-          <input id="login-username" type="text" class="input" required autocomplete="username" placeholder="輸入登入帳號" />
+          <label for="login-username" class="field-label" id="login-user-label">學生登入帳號（班別＋班號，例：5C01）</label>
+          <input id="login-username" type="text" class="input" required autocomplete="username" placeholder="例如 5C01" />
         </div>
 
         <div class="form-block">
           <label for="login-password" class="field-label">密碼</label>
-          <input id="login-password" type="password" class="input" required autocomplete="current-password" placeholder="輸入密碼" />
+          <input id="login-password" type="password" class="input" required autocomplete="current-password" placeholder="預設為 YCK＋班別＋班號（例：YCK5C01）" />
         </div>
 
         <div id="login-error" class="notice-banner is-error" hidden></div>
@@ -59,7 +59,7 @@
       </form>
 
       <div id="login-hint-box" class="login-hint-box">
-        學生帳戶僅由數學科老師開立；如忘記密碼或未有帳號，請聯絡任教老師。
+        學生帳戶僅由數學科老師開立；預設帳號為「班別＋班號」（例：5C01），預設密碼為「YCK＋班別＋班號」（例：YCK5C01）。如忘記密碼請聯絡任教老師。
       </div>
     </div>
   </section>
@@ -468,14 +468,14 @@
         <!-- Tab 1: Single Add + Roster Table -->
         <div id="panel-stu-single">
           <form id="form-add-student" class="form-block" style="padding: 14px; border-radius: 12px; background: var(--bg-inset); border: 1px solid var(--border-hairline);">
-            <div style="font-size: 13px; font-weight: 700; margin-bottom: 10px;">新增單個學生帳戶（所有老師均可重設任何學生密碼；停用或刪除則只限建立該學生的老師或管理員）</div>
+            <div style="font-size: 13px; font-weight: 700; margin-bottom: 10px;">新增單個學生帳戶（預設帳號：班別＋班號，預設密碼：YCK＋班別＋班號，例：5C01 / YCK5C01）</div>
             <div class="stu-form-grid">
               <div>
                 <label class="field-label" for="new-stu-class">班別*</label>
-                <input id="new-stu-class" type="text" class="input" placeholder="4A" required />
+                <input id="new-stu-class" type="text" class="input" placeholder="5C" required />
               </div>
               <div>
-                <label class="field-label" for="new-stu-no">學號</label>
+                <label class="field-label" for="new-stu-no">班號</label>
                 <input id="new-stu-no" type="text" class="input" placeholder="01" />
               </div>
               <div>
@@ -484,11 +484,11 @@
               </div>
               <div>
                 <label class="field-label" for="new-stu-user">帳號（留空自動）</label>
-                <input id="new-stu-user" type="text" class="input" placeholder="如 4a01" />
+                <input id="new-stu-user" type="text" class="input" placeholder="自動：如 5C01" />
               </div>
               <div>
-                <label class="field-label" for="new-stu-pass">初始密碼</label>
-                <input id="new-stu-pass" type="text" class="input" value="123456" />
+                <label class="field-label" for="new-stu-pass">初始密碼（留空自動）</label>
+                <input id="new-stu-pass" type="text" class="input" placeholder="自動：如 YCK5C01" value="" />
               </div>
               <button type="submit" class="btn-primary" style="padding: 9px 14px; font-size: 13px;">新增</button>
             </div>
@@ -516,7 +516,7 @@
               <thead>
                 <tr>
                   <th>班別</th>
-                  <th>學號</th>
+                  <th>班號</th>
                   <th>姓名</th>
                   <th>登入帳號</th>
                   <th>建立老師</th>
@@ -533,13 +533,13 @@
         <!-- Tab 2: Bulk Import -->
         <div id="panel-stu-bulk" hidden>
           <div class="form-block">
-            <label for="bulk-stu-text" class="field-label">每行一位學生，支援從 Excel 直接複製貼上（格式：班別, 學號, 姓名 [, 自訂帳號, 密碼]）</label>
-            <textarea id="bulk-stu-text" class="textarea" rows="7" placeholder="4A, 01, 陳大文&#10;4A, 02, 李小明&#10;4A, 03, 張美琪&#10;4B, 01, 黃志強"></textarea>
+            <label for="bulk-stu-text" class="field-label">每行一位學生，支援從 Excel 直接複製貼上（格式：班別, 班號, 姓名 [, 自訂帳號, 自訂密碼]；留空自動生成如 5C01 / YCK5C01）</label>
+            <textarea id="bulk-stu-text" class="textarea" rows="7" placeholder="5C, 01, 陳大文&#10;5C, 02, 李小明&#10;5C, 03, 張美琪&#10;5D, 01, 黃志強"></textarea>
           </div>
           <div class="analytics-toolbar">
-            <div style="display: flex; align-items: center; gap: 8px;">
-              <label for="bulk-default-pass" class="field-label" style="margin: 0;">統一初始密碼：</label>
-              <input id="bulk-default-pass" type="text" class="input" style="width: 140px; padding: 6px 10px;" value="123456" />
+            <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+              <label for="bulk-default-pass" class="field-label" style="margin: 0;">自訂統一密碼（留空自動為 YCK＋班別＋班號）：</label>
+              <input id="bulk-default-pass" type="text" class="input" style="width: 175px; padding: 6px 10px;" placeholder="留空自動（如 YCK5C01）" value="" />
             </div>
             <div style="display: flex; gap: 8px;">
               <button id="btn-download-bulk-csv" type="button" class="btn-secondary" hidden>下載剛建立帳號密碼表 (CSV)</button>

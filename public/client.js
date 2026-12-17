@@ -399,12 +399,13 @@ function setLoginRoleTab(role) {
   els.loginTabStaff.setAttribute('aria-selected', String(isStaff));
   els.loginUserLabel.textContent = isStaff
     ? '教師／管理員登入帳號（例：teacher 或 cyhui）'
-    : '學生登入帳號（由老師派發，例：4a01）';
-  els.loginUsername.placeholder = isStaff ? '輸入教師或管理員帳號' : '例如 4a01';
+    : '學生登入帳號（班別＋班號，例：5C01）';
+  els.loginUsername.placeholder = isStaff ? '輸入教師或管理員帳號' : '例如 5C01';
+  els.loginPassword.placeholder = isStaff ? '輸入密碼' : '預設為 YCK＋班別＋班號（例：YCK5C01）';
   els.btnLoginSubmit.textContent = isStaff ? '登入教師／管理員工作台' : '登入開始練習';
   els.loginHintBox.innerHTML = isStaff
-    ? '管理員可管理全部老師、學生及系統設定；數學科老師可直接以專屬帳號登入查看統計及開立學生帳戶。'
-    : '學生帳戶僅由數學科老師開立；如忘記密碼或未有帳號，請聯絡任教老師。';
+    ? '管理員可管理全部老師、學生及系統設定；數學科老師可直接以專屬帳號登入查看統計、新增或刪除學生帳戶。'
+    : '學生帳戶僅由數學科老師開立；預設帳號為「班別＋班號」（例：5C01），預設密碼為「YCK＋班別＋班號」（例：YCK5C01）。如忘記密碼請聯絡任教老師。';
   els.loginError.hidden = true;
 }
 
@@ -1594,6 +1595,28 @@ async function loadStudentsRoster() {
   }
 }
 
+function buildStudentDefaultCode(className, studentNo) {
+  const cls = String(className || '').trim().toUpperCase().replace(/\s+/g, '');
+  const noStr = String(studentNo || '').trim();
+  const paddedNo = /^\d+$/.test(noStr) ? noStr.padStart(2, '0') : noStr.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  return `${cls}${paddedNo}`;
+}
+
+function buildStudentDefaultPassword(className, studentNo, fallbackUsername = '') {
+  const code = buildStudentDefaultCode(className, studentNo) || String(fallbackUsername || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+  return code ? `YCK${code}` : 'YCK2026';
+}
+
+function updateNewStudentDefaultPreview() {
+  const code = buildStudentDefaultCode(els.newStuClass?.value, els.newStuNo?.value);
+  if (els.newStuUser) {
+    els.newStuUser.placeholder = code ? `自動：${code}` : '自動：如 5C01';
+  }
+  if (els.newStuPass) {
+    els.newStuPass.placeholder = code ? `自動：YCK${code}` : '自動：如 YCK5C01';
+  }
+}
+
 function renderStudentsTable() {
   const ownerFilter = els.stuFilterOwner.value || 'all';
   const cls = els.stuFilterClass.value || 'all';
@@ -1614,14 +1637,16 @@ function renderStudentsTable() {
 
   els.studentsTbody.innerHTML = rows
     .map(s => {
+      const displayUser = String(s.username || '').toUpperCase();
+      const defaultPass = buildStudentDefaultPassword(s.className, s.studentNo, s.username);
       const actionsHtml = s.canManage
         ? `<div class="action-cell">
-            <button type="button" class="btn-xs" data-stu-act="reset" data-sid="${escapeHtml(s.id)}" data-sname="${escapeHtml(s.studentName)}">重設密碼</button>
+            <button type="button" class="btn-xs" data-stu-act="reset" data-sid="${escapeHtml(s.id)}" data-sname="${escapeHtml(s.studentName)}" data-defpass="${escapeHtml(defaultPass)}">重設密碼</button>
             <button type="button" class="btn-xs" data-stu-act="toggle" data-sid="${escapeHtml(s.id)}">${s.active ? '停用' : '啟用'}</button>
             <button type="button" class="btn-xs is-danger" data-stu-act="delete" data-sid="${escapeHtml(s.id)}" data-sname="${escapeHtml(s.studentName)}">刪除</button>
           </div>`
         : `<div class="action-cell">
-            <button type="button" class="btn-xs" data-stu-act="reset" data-sid="${escapeHtml(s.id)}" data-sname="${escapeHtml(s.studentName)}">重設密碼</button>
+            <button type="button" class="btn-xs" data-stu-act="reset" data-sid="${escapeHtml(s.id)}" data-sname="${escapeHtml(s.studentName)}" data-defpass="${escapeHtml(defaultPass)}">重設密碼</button>
           </div>`;
 
       return `
@@ -1629,7 +1654,7 @@ function renderStudentsTable() {
           <td style="font-weight:700;">${escapeHtml(s.className)}</td>
           <td style="font-family:var(--font-mono);">${escapeHtml(s.studentNo || '—')}</td>
           <td style="font-weight:600;">${escapeHtml(s.studentName)}</td>
-          <td style="font-family:var(--font-mono);">${escapeHtml(s.username)}</td>
+          <td style="font-family:var(--font-mono);">${escapeHtml(displayUser)}</td>
           <td>${escapeHtml(s.createdByName || s.createdBy || '—')}</td>
           <td style="font-family:var(--font-mono);">${s.attempts} 題 / ${s.avgPct !== null ? `${s.avgPct}%` : '—'}</td>
           <td><span class="status-badge-sm ${s.active ? 'is-active' : 'is-disabled'}">${s.active ? '正常' : '已停用'}</span></td>
@@ -1640,7 +1665,7 @@ function renderStudentsTable() {
     .join('');
 
   els.studentsTbody.querySelectorAll('[data-stu-act]').forEach(btn => {
-    btn.addEventListener('click', () => handleStudentRowAction(btn.dataset.stuAct, btn.dataset.sid, btn.dataset.sname));
+    btn.addEventListener('click', () => handleStudentRowAction(btn.dataset.stuAct, btn.dataset.sid, btn.dataset.sname, btn.dataset.defpass));
   });
 }
 
@@ -1656,17 +1681,19 @@ async function handleAddSingleStudent(e) {
         studentNo: els.newStuNo.value.trim(),
         studentName: els.newStuName.value.trim(),
         username: els.newStuUser.value.trim(),
-        password: els.newStuPass.value.trim() || '123456'
+        password: els.newStuPass.value.trim()
       })
     });
     const data = await parseJsonSafe(resp);
     if (!resp.ok || !data.ok) throw new Error(data.error || '新增學生失敗');
 
     els.stuNotice.hidden = false;
-    els.stuNotice.textContent = `✓ 已建立學生「${data.student.className} ${data.student.studentName}」（帳號：${data.student.username}，初始密碼：${data.initialPassword}）。`;
+    els.stuNotice.textContent = `✓ 已建立學生「${data.student.className} ${data.student.studentName}」（帳號：${String(data.student.username || '').toUpperCase()}，初始密碼：${data.initialPassword}）。`;
     els.newStuNo.value = '';
     els.newStuName.value = '';
     els.newStuUser.value = '';
+    els.newStuPass.value = '';
+    updateNewStudentDefaultPreview();
     await loadStudentsRoster();
   } catch (err) {
     els.stuNotice.hidden = false;
@@ -1683,7 +1710,7 @@ async function handleBulkImportStudents() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         linesText: els.bulkStuText.value,
-        defaultPassword: els.bulkDefaultPass.value.trim() || '123456'
+        defaultPassword: els.bulkDefaultPass.value.trim()
       })
     });
     const data = await parseJsonSafe(resp);
@@ -1705,13 +1732,13 @@ async function handleBulkImportStudents() {
 
 function downloadBulkCredentialsCsv() {
   if (!state.lastBulkCreated.length) return;
-  const headers = ['班別', '學號', '姓名', '登入帳號', '初始密碼'];
-  const rows = state.lastBulkCreated.map(s => [s.className, s.studentNo, s.studentName, s.username, s.initialPassword]);
+  const headers = ['班別', '班號', '姓名', '登入帳號', '初始密碼'];
+  const rows = state.lastBulkCreated.map(s => [s.className, s.studentNo, s.studentName, String(s.username || '').toUpperCase(), s.initialPassword]);
   const csv = '\uFEFF' + [headers, ...rows].map(r => r.map(escapeCsvCell).join(',')).join('\r\n');
   downloadBlob(new Blob([csv], { type: 'text/csv;charset=utf-8' }), `student-accounts-${new Date().toISOString().slice(0, 10)}.csv`);
 }
 
-async function handleStudentRowAction(act, id, name) {
+async function handleStudentRowAction(act, id, name, defaultPass = '') {
   els.stuNotice.hidden = true;
   try {
     const payload = { id };
@@ -1719,7 +1746,8 @@ async function handleStudentRowAction(act, id, name) {
       if (!confirm(`確定要刪除學生「${name}」的帳戶嗎？（過往作答統計紀錄會保留）`)) return;
       payload.action = 'delete';
     } else if (act === 'reset') {
-      const newPass = prompt(`請輸入學生「${name}」的新密碼（至少 4 位字元）：`, '123456');
+      const suggested = defaultPass || 'YCK2026';
+      const newPass = prompt(`請輸入學生「${name}」的新密碼（預設為 ${suggested}，至少 4 位字元）：`, suggested);
       if (!newPass) return;
       payload.action = 'reset-password';
       payload.newPassword = newPass.trim();
@@ -1739,7 +1767,7 @@ async function handleStudentRowAction(act, id, name) {
     els.stuNotice.textContent = act === 'delete'
       ? `✓ 已刪除學生「${name}」帳戶。`
       : act === 'reset'
-      ? `✓ 已重設學生「${name}」的登入密碼。`
+      ? `✓ 已重設學生「${name}」的登入密碼${data.newPassword ? `為 ${data.newPassword}` : ''}。`
       : `✓ 已更新學生帳戶狀態。`;
     await loadStudentsRoster();
   } catch (err) {
@@ -2290,6 +2318,8 @@ function bindEvents() {
   els.tabStuSingle.addEventListener('click', () => setStudentsTab('single'));
   els.tabStuBulk.addEventListener('click', () => setStudentsTab('bulk'));
   els.formAddStudent.addEventListener('submit', handleAddSingleStudent);
+  els.newStuClass.addEventListener('input', updateNewStudentDefaultPreview);
+  els.newStuNo.addEventListener('input', updateNewStudentDefaultPreview);
   els.stuFilterOwner.addEventListener('change', renderStudentsTable);
   els.stuFilterClass.addEventListener('change', renderStudentsTable);
   els.stuSearchInput.addEventListener('input', renderStudentsTable);
