@@ -695,22 +695,51 @@
         <button id="btn-close-analytics" type="button" class="close-btn" aria-label="關閉">&times;</button>
       </div>
       <div class="modal-body">
-        <div class="analytics-toolbar">
-          <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+        <div class="analytics-query-panel">
+          <div class="analytics-query-row">
             <select id="analytics-scope-filter" class="select" style="width: 145px; padding: 6px 10px;">
               <option value="all">全部學生數據</option>
               <option value="mine">只看我新增的學生</option>
             </select>
-            <select id="analytics-class-filter" class="select" style="width: 120px; padding: 6px 10px;">
+            <select id="analytics-class-filter" class="select" style="width: 115px; padding: 6px 10px;">
               <option value="all">全部班別</option>
             </select>
-            <input id="analytics-student-search" type="text" class="input" style="width: 170px; padding: 6px 10px;" placeholder="搜尋學生姓名／帳號..." />
+            <select id="analytics-student-select" class="select" style="width: 175px; padding: 6px 10px;">
+              <option value="all">全部個別學生</option>
+            </select>
+            <input id="analytics-student-search" type="text" class="input" style="width: 155px; padding: 6px 10px;" placeholder="搜尋姓名／帳號..." />
+            <div style="margin-left: auto; display: flex; flex-wrap: wrap; gap: 8px;">
+              <button id="btn-reset-analytics-query" type="button" class="btn-secondary" style="padding: 7px 12px; font-size: 12.5px;">重設查詢</button>
+              <button id="btn-sync-all-drive" type="button" class="btn-secondary" data-admin-only hidden style="padding: 7px 12px; font-size: 12.5px;">同步至學校 Google Drive</button>
+              <button id="btn-export-csv" type="button" class="btn-primary" style="width: auto; padding: 7px 14px; font-size: 12.5px;">匯出目前查詢 CSV</button>
+            </div>
           </div>
-          <div style="display: flex; flex-wrap: wrap; gap: 8px;">
-            <button id="btn-sync-all-drive" type="button" class="btn-secondary" data-admin-only hidden>同步至學校 Google Drive</button>
-            <button id="btn-export-csv" type="button" class="btn-primary" style="width: auto; padding: 8px 14px; font-size: 13px;">匯出統計 Excel (CSV)</button>
+          <div class="analytics-query-row">
+            <select id="analytics-topic-filter" class="select" style="width: 175px; padding: 6px 10px;">
+              <option value="all">全部課題</option>
+            </select>
+            <select id="analytics-diff-filter" class="select" style="width: 125px; padding: 6px 10px;">
+              <option value="all">全部程度</option>
+              <option value="easy">淺（基礎）</option>
+              <option value="medium">中（標準）</option>
+              <option value="hard">深（進階）</option>
+            </select>
+            <select id="analytics-mastery-filter" class="select" style="width: 145px; padding: 6px 10px;">
+              <option value="all">全部掌握度</option>
+              <option value="followup">⚠ 需要跟進 (&lt;50%)</option>
+              <option value="partial">◐ 部分正確 (50%+)</option>
+              <option value="full">✓ 完全正確 (滿分)</option>
+            </select>
+            <div class="analytics-date-range">
+              <span style="font-size: 12px; color: var(--ink-secondary); font-weight: 600;">日期：</span>
+              <input id="analytics-date-from" type="date" class="input" style="width: 132px; padding: 5px 8px; font-size: 12px;" />
+              <span style="font-size: 12px; color: var(--ink-muted);">至</span>
+              <input id="analytics-date-to" type="date" class="input" style="width: 132px; padding: 5px 8px; font-size: 12px;" />
+            </div>
           </div>
         </div>
+
+        <div id="analytics-active-query" class="analytics-active-query" hidden></div>
 
         <div id="analytics-sync-banner" class="notice-banner is-warn" hidden></div>
 
@@ -743,7 +772,7 @@
             <div id="analytics-error-bars" class="bar-list"></div>
           </div>
           <div class="analytics-box">
-            <h3 class="section-heading">各課題掌握度（由弱至強）</h3>
+            <h3 class="section-heading">各課題掌握度（由弱至強，點擊可分別查詢）</h3>
             <div class="data-table-wrap">
               <table class="data-table">
                 <thead>
@@ -760,17 +789,18 @@
           </div>
         </div>
 
-        <h3 class="section-heading">個別學生表現總覽</h3>
+        <h3 class="section-heading">個別學生表現總覽（點擊「單獨查詢」可查看該生完整數據）</h3>
         <div class="data-table-wrap" style="margin-bottom: 18px;">
           <table class="data-table">
             <thead>
               <tr>
-                <th>班別／學號</th>
+                <th>班別／班號</th>
                 <th>姓名（帳號）</th>
                 <th>題數</th>
                 <th>平均分</th>
                 <th>滿分 / 部分 / 需跟進</th>
                 <th>最弱課題</th>
+                <th>查詢</th>
               </tr>
             </thead>
             <tbody id="analytics-student-tbody"></tbody>
@@ -785,6 +815,7 @@
                 <th>時間</th>
                 <th>班別／姓名</th>
                 <th>課題</th>
+                <th>程度</th>
                 <th>得分</th>
                 <th>掌握程度</th>
                 <th>錯因標籤</th>

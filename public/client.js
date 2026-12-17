@@ -226,7 +226,15 @@ const els = {
   btnDoneAnalytics: $('btn-done-analytics'),
   analyticsScopeFilter: $('analytics-scope-filter'),
   analyticsClassFilter: $('analytics-class-filter'),
+  analyticsStudentSelect: $('analytics-student-select'),
   analyticsStudentSearch: $('analytics-student-search'),
+  analyticsTopicFilter: $('analytics-topic-filter'),
+  analyticsDiffFilter: $('analytics-diff-filter'),
+  analyticsMasteryFilter: $('analytics-mastery-filter'),
+  analyticsDateFrom: $('analytics-date-from'),
+  analyticsDateTo: $('analytics-date-to'),
+  btnResetAnalyticsQuery: $('btn-reset-analytics-query'),
+  analyticsActiveQuery: $('analytics-active-query'),
   btnSyncAllDrive: $('btn-sync-all-drive'),
   btnExportCsv: $('btn-export-csv'),
   analyticsSyncBanner: $('analytics-sync-banner'),
@@ -1158,6 +1166,8 @@ async function handleGradeSubmit() {
           id: histEntry.id,
           createdAt: histEntry.createdAt,
           topicName: result.detectedTopic || resolvedQuestion.topicName || '中學數學（必修部分）',
+          difficultyLevel: result.difficultyLevel || '',
+          difficultyName: result.difficultyName || '',
           questionTitle: resolvedQuestion.title || result.detectedTopic || '數學練習',
           roundLabel,
           gradingMethod,
@@ -1308,6 +1318,8 @@ async function handleBatchGradeSubmit() {
         createdAt: nowIso,
         topicName: result.detectedTopic || '中學數學（必修部分）',
         questionTitle: qObj.title,
+        difficultyLevel: result.difficultyLevel || '',
+        difficultyName: result.difficultyName || '',
         roundLabel: `批量・${result.questionLabel}`,
         gradingMethod,
         scoreEarned: result.scoreEarned,
@@ -1885,26 +1897,123 @@ async function handleDriveRosterSync(direction) {
   }
 }
 
-// ================= STAFF: CLASS & STUDENT ANALYTICS =================
+// ================= STAFF: CLASS & STUDENT ANALYTICS (MULTI-DIMENSION INDIVIDUAL QUERY) =================
+function buildAnalyticsQueryParams() {
+  const params = new URLSearchParams();
+  params.set('scope', els.analyticsScopeFilter?.value || 'all');
+  params.set('className', els.analyticsClassFilter?.value || 'all');
+  params.set('username', els.analyticsStudentSelect?.value || 'all');
+  const stuQ = els.analyticsStudentSearch?.value.trim() || '';
+  if (stuQ) params.set('student', stuQ);
+  params.set('topic', els.analyticsTopicFilter?.value || 'all');
+  params.set('difficulty', els.analyticsDiffFilter?.value || 'all');
+  params.set('mastery', els.analyticsMasteryFilter?.value || 'all');
+  const df = els.analyticsDateFrom?.value || '';
+  const dt = els.analyticsDateTo?.value || '';
+  if (df) params.set('dateFrom', df);
+  if (dt) params.set('dateTo', dt);
+  return params;
+}
+
+function resetAnalyticsFilters() {
+  if (els.analyticsScopeFilter) els.analyticsScopeFilter.value = 'all';
+  if (els.analyticsClassFilter) els.analyticsClassFilter.value = 'all';
+  if (els.analyticsStudentSelect) els.analyticsStudentSelect.value = 'all';
+  if (els.analyticsStudentSearch) els.analyticsStudentSearch.value = '';
+  if (els.analyticsTopicFilter) els.analyticsTopicFilter.value = 'all';
+  if (els.analyticsDiffFilter) els.analyticsDiffFilter.value = 'all';
+  if (els.analyticsMasteryFilter) els.analyticsMasteryFilter.value = 'all';
+  if (els.analyticsDateFrom) els.analyticsDateFrom.value = '';
+  if (els.analyticsDateTo) els.analyticsDateTo.value = '';
+  loadAndRenderAnalytics();
+}
+
+function renderActiveAnalyticsQueryBanner(studentOptions = []) {
+  if (!els.analyticsActiveQuery) return;
+  const parts = [];
+  if (els.analyticsScopeFilter?.value === 'mine') parts.push('範圍：我新增的學生');
+  if (els.analyticsClassFilter?.value && els.analyticsClassFilter.value !== 'all') {
+    parts.push(`班別：${els.analyticsClassFilter.value}`);
+  }
+  const selUser = els.analyticsStudentSelect?.value || 'all';
+  if (selUser !== 'all') {
+    const found = studentOptions.find(s => s.username === selUser);
+    parts.push(`個別學生：${found ? `${found.className} ${found.studentNo ? `(${found.studentNo}) ` : ''}${found.studentName} (${found.username.toUpperCase()})` : selUser.toUpperCase()}`);
+  }
+  const q = els.analyticsStudentSearch?.value.trim() || '';
+  if (q) parts.push(`關鍵字：${q}`);
+  if (els.analyticsTopicFilter?.value && els.analyticsTopicFilter.value !== 'all') {
+    parts.push(`課題：${els.analyticsTopicFilter.value}`);
+  }
+  const diffMap = { easy: '淺（基礎）', medium: '中（標準）', hard: '深（進階）' };
+  if (els.analyticsDiffFilter?.value && els.analyticsDiffFilter.value !== 'all') {
+    parts.push(`程度：${diffMap[els.analyticsDiffFilter.value] || els.analyticsDiffFilter.value}`);
+  }
+  const masteryMap = { followup: '需要跟進 (<50%)', partial: '部分正確 (50%+)', full: '完全正確 (滿分)' };
+  if (els.analyticsMasteryFilter?.value && els.analyticsMasteryFilter.value !== 'all') {
+    parts.push(`掌握度：${masteryMap[els.analyticsMasteryFilter.value] || els.analyticsMasteryFilter.value}`);
+  }
+  const df = els.analyticsDateFrom?.value || '';
+  const dt = els.analyticsDateTo?.value || '';
+  if (df || dt) parts.push(`日期：${df || '不限'} 至 ${dt || '不限'}`);
+
+  if (parts.length === 0) {
+    els.analyticsActiveQuery.hidden = true;
+    return;
+  }
+  els.analyticsActiveQuery.hidden = false;
+  els.analyticsActiveQuery.innerHTML = `
+    <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">
+      <span>🔎 正分別查詢：${parts.map(p => `<span class="query-pill">${escapeHtml(p)}</span>`).join(' ')}</span>
+      <button type="button" class="btn-xs" id="btn-clear-active-query">返回全部數據</button>
+    </div>
+  `;
+  const clearBtn = document.getElementById('btn-clear-active-query');
+  if (clearBtn) clearBtn.addEventListener('click', resetAnalyticsFilters);
+}
+
 async function loadAndRenderAnalytics() {
-  const scope = els.analyticsScopeFilter.value || 'all';
-  const cls = els.analyticsClassFilter.value || 'all';
-  const stuQ = els.analyticsStudentSearch.value.trim();
+  const prevClass = els.analyticsClassFilter?.value || 'all';
+  const prevStu = els.analyticsStudentSelect?.value || 'all';
+  const prevTopic = els.analyticsTopicFilter?.value || 'all';
   els.analyticsSyncBanner.hidden = true;
 
   try {
-    const resp = await apiFetch(`/api/analytics?scope=${encodeURIComponent(scope)}&className=${encodeURIComponent(cls)}&student=${encodeURIComponent(stuQ)}`);
+    const qs = buildAnalyticsQueryParams().toString();
+    const resp = await apiFetch(`/api/analytics?${qs}`);
     const data = await parseJsonSafe(resp);
     if (!resp.ok || !data.ok) throw new Error(data.error || '載入統計失敗');
 
     const a = data.analytics;
-    const prevVal = cls;
     els.analyticsClassFilter.innerHTML =
       '<option value="all">全部班別</option>' +
       (a.classes || []).map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('');
-    if ([...els.analyticsClassFilter.options].some(o => o.value === prevVal)) {
-      els.analyticsClassFilter.value = prevVal;
+    if ([...els.analyticsClassFilter.options].some(o => o.value === prevClass)) {
+      els.analyticsClassFilter.value = prevClass;
     }
+
+    if (els.analyticsStudentSelect) {
+      const sOpts = a.studentOptions || [];
+      els.analyticsStudentSelect.innerHTML =
+        '<option value="all">全部個別學生</option>' +
+        sOpts
+          .map(s => `<option value="${escapeHtml(s.username)}">${escapeHtml(s.className)} ${escapeHtml(s.studentNo ? `(${s.studentNo}) ` : '')}${escapeHtml(s.studentName)} (${escapeHtml(s.username.toUpperCase())})</option>`)
+          .join('');
+      if ([...els.analyticsStudentSelect.options].some(o => o.value === prevStu)) {
+        els.analyticsStudentSelect.value = prevStu;
+      }
+    }
+
+    if (els.analyticsTopicFilter) {
+      els.analyticsTopicFilter.innerHTML =
+        '<option value="all">全部課題</option>' +
+        (a.topics || []).map(t => `<option value="${escapeHtml(t)}">${escapeHtml(t)}</option>`).join('');
+      if ([...els.analyticsTopicFilter.options].some(o => o.value === prevTopic)) {
+        els.analyticsTopicFilter.value = prevTopic;
+      }
+    }
+
+    renderActiveAnalyticsQueryBanner(a.studentOptions || []);
 
     els.kpiTotal.textContent = String(a.totalSubmissions);
     els.kpiAvg.textContent = `${a.avgPct}%`;
@@ -1930,54 +2039,84 @@ async function loadAndRenderAnalytics() {
     }
 
     if (!a.topicStats.length) {
-      els.analyticsTopicTbody.innerHTML = '<tr><td colspan="4" style="text-align:center; color:var(--ink-muted);">暫無作答資料</td></tr>';
+      els.analyticsTopicTbody.innerHTML = '<tr><td colspan="4" style="text-align:center; color:var(--ink-muted);">暫無符合條件的作答資料</td></tr>';
     } else {
       els.analyticsTopicTbody.innerHTML = a.topicStats
         .map(t => `
           <tr>
-            <td style="font-weight:600;">${escapeHtml(t.topicName)}</td>
+            <td>
+              <button type="button" class="link-btn-inline" data-drill-topic="${escapeHtml(t.topicName)}" title="點擊只查此課題">${escapeHtml(t.topicName)}</button>
+            </td>
             <td style="font-family:var(--font-mono);">${t.attempts}</td>
             <td style="font-family:var(--font-mono); font-weight:700; color:${t.avgPct >= 80 ? 'var(--success-ink)' : t.avgPct < 50 ? 'var(--danger-ink)' : 'var(--warn-ink)'};">${t.avgPct}%</td>
             <td>${escapeHtml(t.topError)}</td>
           </tr>
         `)
         .join('');
+      els.analyticsTopicTbody.querySelectorAll('[data-drill-topic]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          if (els.analyticsTopicFilter) {
+            els.analyticsTopicFilter.value = btn.dataset.drillTopic;
+            loadAndRenderAnalytics();
+          }
+        });
+      });
     }
 
     if (!a.studentStats || !a.studentStats.length) {
-      els.analyticsStudentTbody.innerHTML = '<tr><td colspan="6" style="text-align:center; color:var(--ink-muted);">尚未有學生練習紀錄。</td></tr>';
+      els.analyticsStudentTbody.innerHTML = '<tr><td colspan="7" style="text-align:center; color:var(--ink-muted);">暫無符合條件的學生練習紀錄。</td></tr>';
     } else {
+      const currentSelectedUser = els.analyticsStudentSelect?.value || 'all';
       els.analyticsStudentTbody.innerHTML = a.studentStats
-        .map(s => `
-          <tr>
-            <td style="font-weight:700;">${escapeHtml(s.className)} ${escapeHtml(s.studentNo ? `(${s.studentNo})` : '')}</td>
-            <td><strong>${escapeHtml(s.studentName)}</strong> <span style="font-family:var(--font-mono); color:var(--ink-muted); font-size:11.5px;">${escapeHtml(s.username ? `@${s.username}` : '')}</span></td>
-            <td style="font-family:var(--font-mono);">${s.attempts}</td>
-            <td style="font-family:var(--font-mono); font-weight:700; color:${s.avgPct >= 80 ? 'var(--success-ink)' : s.avgPct < 50 ? 'var(--danger-ink)' : 'var(--warn-ink)'};">${s.avgPct}%</td>
-            <td style="font-family:var(--font-mono); font-size:12px;">
-              <span style="color:var(--success-ink); font-weight:700;">✓${s.fullCount ?? 0}</span> /
-              <span style="color:var(--warn-ink); font-weight:700;">◐${s.partialCount ?? 0}</span> /
-              <span style="color:var(--danger-ink); font-weight:700;">⚠${s.followupCount ?? 0}</span>
-            </td>
-            <td>${escapeHtml(s.weakestTopic)}</td>
-          </tr>
-        `)
+        .map(s => {
+          const isSelected = s.username && currentSelectedUser === s.username;
+          return `
+            <tr>
+              <td style="font-weight:700;">${escapeHtml(s.className)} ${escapeHtml(s.studentNo ? `(${s.studentNo})` : '')}</td>
+              <td><strong>${escapeHtml(s.studentName)}</strong> <span style="font-family:var(--font-mono); color:var(--ink-muted); font-size:11.5px;">${escapeHtml(s.username ? s.username.toUpperCase() : '')}</span></td>
+              <td style="font-family:var(--font-mono);">${s.attempts}</td>
+              <td style="font-family:var(--font-mono); font-weight:700; color:${s.avgPct >= 80 ? 'var(--success-ink)' : s.avgPct < 50 ? 'var(--danger-ink)' : 'var(--warn-ink)'};">${s.avgPct}%</td>
+              <td style="font-family:var(--font-mono); font-size:12px;">
+                <span style="color:var(--success-ink); font-weight:700;">✓${s.fullCount ?? 0}</span> /
+                <span style="color:var(--warn-ink); font-weight:700;">◐${s.partialCount ?? 0}</span> /
+                <span style="color:var(--danger-ink); font-weight:700;">⚠${s.followupCount ?? 0}</span>
+              </td>
+              <td>${escapeHtml(s.weakestTopic)}</td>
+              <td>
+                ${s.username
+                  ? `<button type="button" class="btn-xs" data-drill-student="${escapeHtml(s.username)}">${isSelected ? '查看全部' : '單獨查詢'}</button>`
+                  : '—'}
+              </td>
+            </tr>
+          `;
+        })
         .join('');
+      els.analyticsStudentTbody.querySelectorAll('[data-drill-student]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          if (!els.analyticsStudentSelect) return;
+          const target = btn.dataset.drillStudent;
+          els.analyticsStudentSelect.value = els.analyticsStudentSelect.value === target ? 'all' : target;
+          loadAndRenderAnalytics();
+        });
+      });
     }
 
     if (!a.recentRecords.length) {
-      els.analyticsRecordsTbody.innerHTML = '<tr><td colspan="7" style="text-align:center; color:var(--ink-muted);">尚未有學生提交紀錄。</td></tr>';
+      els.analyticsRecordsTbody.innerHTML = '<tr><td colspan="8" style="text-align:center; color:var(--ink-muted);">暫無符合條件的提交紀錄。</td></tr>';
     } else {
       els.analyticsRecordsTbody.innerHTML = a.recentRecords
         .map(r => {
           const dt = new Date(r.createdAt).toLocaleString('zh-HK', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
           const tags = Array.isArray(r.errorTags) && r.errorTags.length ? r.errorTags.join('、') : '—';
           const m = classifyMasteryClient(r.percentage);
+          const diffCls = r.difficultyLevel === 'easy' ? 'is-easy' : r.difficultyLevel === 'hard' ? 'is-hard' : 'is-medium';
+          const diffText = r.difficultyName || (r.difficultyLevel === 'easy' ? '淺' : r.difficultyLevel === 'hard' ? '深' : '中');
           return `
             <tr>
               <td style="white-space:nowrap; font-family:var(--font-mono);">${escapeHtml(dt)}</td>
               <td>${escapeHtml(r.className)} ${escapeHtml(r.studentNo ? `(${r.studentNo})` : '')} ${escapeHtml(r.studentName)}</td>
               <td>${escapeHtml(r.topicName)}</td>
+              <td><span class="diff-badge ${diffCls}">${escapeHtml(diffText)}</span></td>
               <td style="font-family:var(--font-mono); font-weight:700;">${r.scoreEarned}/${r.maxMarks} (${r.percentage}%)</td>
               <td><span class="mastery-pill ${m.cls}">${m.icon} ${m.short}</span></td>
               <td>${escapeHtml(tags)}</td>
@@ -1995,10 +2134,8 @@ async function loadAndRenderAnalytics() {
 
 async function handleExportCsvAuthenticated() {
   try {
-    const scope = els.analyticsScopeFilter.value || 'all';
-    const cls = els.analyticsClassFilter.value || 'all';
-    const stuQ = els.analyticsStudentSearch.value.trim();
-    const resp = await apiFetch(`/api/analytics/export.csv?scope=${encodeURIComponent(scope)}&className=${encodeURIComponent(cls)}&student=${encodeURIComponent(stuQ)}`);
+    const qs = buildAnalyticsQueryParams().toString();
+    const resp = await apiFetch(`/api/analytics/export.csv?${qs}`);
     if (!resp.ok) throw new Error('匯出 CSV 失敗');
     const blob = await resp.blob();
     downloadBlob(blob, `math-class-analytics-${new Date().toISOString().slice(0, 10)}.csv`);
@@ -2695,9 +2832,22 @@ function bindEvents() {
   els.btnCloseAnalytics.addEventListener('click', () => (els.analyticsModal.hidden = true));
   els.btnDoneAnalytics.addEventListener('click', () => (els.analyticsModal.hidden = true));
   els.analyticsModal.addEventListener('click', e => { if (e.target === els.analyticsModal) els.analyticsModal.hidden = true; });
-  els.analyticsScopeFilter.addEventListener('change', loadAndRenderAnalytics);
-  els.analyticsClassFilter.addEventListener('change', loadAndRenderAnalytics);
+  els.analyticsScopeFilter.addEventListener('change', () => {
+    if (els.analyticsStudentSelect) els.analyticsStudentSelect.value = 'all';
+    loadAndRenderAnalytics();
+  });
+  els.analyticsClassFilter.addEventListener('change', () => {
+    if (els.analyticsStudentSelect) els.analyticsStudentSelect.value = 'all';
+    loadAndRenderAnalytics();
+  });
+  if (els.analyticsStudentSelect) els.analyticsStudentSelect.addEventListener('change', loadAndRenderAnalytics);
   els.analyticsStudentSearch.addEventListener('input', loadAndRenderAnalytics);
+  if (els.analyticsTopicFilter) els.analyticsTopicFilter.addEventListener('change', loadAndRenderAnalytics);
+  if (els.analyticsDiffFilter) els.analyticsDiffFilter.addEventListener('change', loadAndRenderAnalytics);
+  if (els.analyticsMasteryFilter) els.analyticsMasteryFilter.addEventListener('change', loadAndRenderAnalytics);
+  if (els.analyticsDateFrom) els.analyticsDateFrom.addEventListener('change', loadAndRenderAnalytics);
+  if (els.analyticsDateTo) els.analyticsDateTo.addEventListener('change', loadAndRenderAnalytics);
+  if (els.btnResetAnalyticsQuery) els.btnResetAnalyticsQuery.addEventListener('click', resetAnalyticsFilters);
   els.btnSyncAllDrive.addEventListener('click', handleSyncAllToDrive);
   els.btnExportCsv.addEventListener('click', handleExportCsvAuthenticated);
 
