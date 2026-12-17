@@ -185,6 +185,12 @@ const els = {
   bulkDefaultPass: $('bulk-default-pass'),
   btnDownloadBulkCsv: $('btn-download-bulk-csv'),
   btnRunBulkImport: $('btn-run-bulk-import'),
+  formBatchGenStudent: $('form-batch-gen-student'),
+  genStuClass: $('gen-stu-class'),
+  genStuCount: $('gen-stu-count'),
+  genStuStartNo: $('gen-stu-start-no'),
+  genStuPreview: $('gen-stu-preview'),
+  btnRunBatchGen: $('btn-run-batch-gen'),
 
   // Admin: Settings modal
   settingsModal: $('settings-modal'),
@@ -1730,6 +1736,74 @@ async function handleBulkImportStudents() {
   }
 }
 
+function updateBatchGenPreview() {
+  if (!els.genStuPreview) return;
+  const cls = String(els.genStuClass?.value || '').trim().toUpperCase().replace(/\s+/g, '');
+  const count = Number.parseInt(String(els.genStuCount?.value || ''), 10);
+  const startNo = Number.parseInt(String(els.genStuStartNo?.value || '1'), 10) || 1;
+  if (!cls) {
+    els.genStuPreview.textContent = '預設帳號為「班別＋班號」、預設密碼為「YCK＋班別＋班號」（例如：5C01 / YCK5C01）。';
+    return;
+  }
+  if (!Number.isInteger(count) || count < 1 || count > 40) {
+    els.genStuPreview.textContent = '⚠ 生成數量必須為 1 至 40 之間（每次上限不多於 40 個）。';
+    return;
+  }
+  const firstCode = buildStudentDefaultCode(cls, String(startNo));
+  const lastCode = buildStudentDefaultCode(cls, String(startNo + count - 1));
+  const customPass = els.bulkDefaultPass?.value.trim();
+  const passText = customPass ? `統一密碼 ${customPass}` : `密碼 YCK${firstCode} 至 YCK${lastCode}`;
+  els.genStuPreview.textContent = count === 1
+    ? `將生成：${firstCode}（${customPass ? `密碼 ${customPass}` : `密碼 YCK${firstCode}`}），共 1 個帳戶。`
+    : `將生成：${firstCode} 至 ${lastCode}（${passText}），共 ${count} 個帳戶。`;
+}
+
+async function handleBatchGenerateStudents(e) {
+  e.preventDefault();
+  els.stuNotice.hidden = true;
+  const className = els.genStuClass.value.trim();
+  const count = Number.parseInt(els.genStuCount.value, 10);
+  const startNo = Number.parseInt(els.genStuStartNo.value || '1', 10) || 1;
+
+  if (!className) {
+    els.stuNotice.hidden = false;
+    els.stuNotice.textContent = '✕ 請輸入班別（例如：5C）。';
+    return;
+  }
+  if (!Number.isInteger(count) || count < 1 || count > 40) {
+    els.stuNotice.hidden = false;
+    els.stuNotice.textContent = '✕ 每次批量生成數量上限為 40 個，請輸入 1 至 40 之間的整數。';
+    return;
+  }
+
+  els.btnRunBatchGen.disabled = true;
+  try {
+    const resp = await apiFetch('/api/teacher/students/batch-generate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        className,
+        count,
+        startNo,
+        defaultPassword: els.bulkDefaultPass.value.trim()
+      })
+    });
+    const data = await parseJsonSafe(resp);
+    if (!resp.ok || !data.ok) throw new Error(data.error || '批量生成失敗');
+
+    state.lastBulkCreated = data.created || [];
+    els.btnDownloadBulkCsv.hidden = state.lastBulkCreated.length === 0;
+    els.stuNotice.hidden = false;
+    els.stuNotice.textContent = `✓ 成功批量生成 ${state.lastBulkCreated.length} 個學生帳戶${data.skipped?.length ? `（略過 ${data.skipped.length} 個已存在帳號）` : ''}！可點擊「下載剛建立帳號密碼表 (CSV)」派發給學生。`;
+    await loadStudentsRoster();
+  } catch (err) {
+    els.stuNotice.hidden = false;
+    els.stuNotice.textContent = `✕ ${err.message}`;
+  } finally {
+    els.btnRunBatchGen.disabled = false;
+  }
+}
+
 function downloadBulkCredentialsCsv() {
   if (!state.lastBulkCreated.length) return;
   const headers = ['班別', '班號', '姓名', '登入帳號', '初始密碼'];
@@ -2324,6 +2398,11 @@ function bindEvents() {
   els.stuFilterClass.addEventListener('change', renderStudentsTable);
   els.stuSearchInput.addEventListener('input', renderStudentsTable);
   els.btnRunBulkImport.addEventListener('click', handleBulkImportStudents);
+  els.formBatchGenStudent.addEventListener('submit', handleBatchGenerateStudents);
+  els.genStuClass.addEventListener('input', updateBatchGenPreview);
+  els.genStuCount.addEventListener('input', updateBatchGenPreview);
+  els.genStuStartNo.addEventListener('input', updateBatchGenPreview);
+  els.bulkDefaultPass.addEventListener('input', updateBatchGenPreview);
   els.btnDownloadBulkCsv.addEventListener('click', downloadBulkCredentialsCsv);
   els.btnBackupUsersDrive.addEventListener('click', () => handleDriveRosterSync('backup'));
   els.btnRestoreUsersDrive.addEventListener('click', () => handleDriveRosterSync('restore'));

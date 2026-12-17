@@ -460,7 +460,7 @@
       <div class="modal-body">
         <div class="segmented" role="tablist">
           <button id="tab-stu-single" type="button" class="seg-btn is-active">管理名單與單個新增</button>
-          <button id="tab-stu-bulk" type="button" class="seg-btn">批量匯入整班學生（貼上 Excel）</button>
+          <button id="tab-stu-bulk" type="button" class="seg-btn">按數量批量生成／Excel 匯入</button>
         </div>
 
         <div id="stu-notice" class="notice-banner is-warn" hidden></div>
@@ -530,11 +530,33 @@
           </div>
         </div>
 
-        <!-- Tab 2: Bulk Import -->
+        <!-- Tab 2: Batch Generate & Bulk Import -->
         <div id="panel-stu-bulk" hidden>
+          <form id="form-batch-gen-student" class="form-block" style="padding: 14px; border-radius: 12px; background: var(--bg-inset); border: 1px solid var(--border-hairline); margin-bottom: 16px;">
+            <div style="font-size: 13px; font-weight: 700; margin-bottom: 10px;">方法一：按班別與指定數量快速批量生成（每次上限 40 個）</div>
+            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; align-items: end;">
+              <div>
+                <label class="field-label" for="gen-stu-class">班別*</label>
+                <input id="gen-stu-class" type="text" class="input" placeholder="例如 5C" required />
+              </div>
+              <div>
+                <label class="field-label" for="gen-stu-count">生成數量（1–40）*</label>
+                <input id="gen-stu-count" type="number" class="input" min="1" max="40" value="30" required />
+              </div>
+              <div>
+                <label class="field-label" for="gen-stu-start-no">起始班號</label>
+                <input id="gen-stu-start-no" type="number" class="input" min="1" max="99" value="1" />
+              </div>
+              <button id="btn-run-batch-gen" type="submit" class="btn-primary" style="padding: 9px 14px; font-size: 13px;">一鍵批量生成</button>
+            </div>
+            <div id="gen-stu-preview" style="margin-top: 8px; font-size: 12px; color: var(--ink-secondary);">
+              預設帳號為「班別＋班號」、預設密碼為「YCK＋班別＋班號」（例如：5C01 / YCK5C01）。
+            </div>
+          </form>
+
           <div class="form-block">
-            <label for="bulk-stu-text" class="field-label">每行一位學生，支援從 Excel 直接複製貼上（格式：班別, 班號, 姓名 [, 自訂帳號, 自訂密碼]；留空自動生成如 5C01 / YCK5C01）</label>
-            <textarea id="bulk-stu-text" class="textarea" rows="7" placeholder="5C, 01, 陳大文&#10;5C, 02, 李小明&#10;5C, 03, 張美琪&#10;5D, 01, 黃志強"></textarea>
+            <label for="bulk-stu-text" class="field-label">方法二：從 Excel 複製貼上學生名單（格式：班別, 班號, 姓名 [, 自訂帳號, 自訂密碼]；留空自動生成如 5C01 / YCK5C01）</label>
+            <textarea id="bulk-stu-text" class="textarea" rows="6" placeholder="5C, 01, 陳大文&#10;5C, 02, 李小明&#10;5C, 03, 張美琪&#10;5D, 01, 黃志強"></textarea>
           </div>
           <div class="analytics-toolbar">
             <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
@@ -543,7 +565,7 @@
             </div>
             <div style="display: flex; gap: 8px;">
               <button id="btn-download-bulk-csv" type="button" class="btn-secondary" hidden>下載剛建立帳號密碼表 (CSV)</button>
-              <button id="btn-run-bulk-import" type="button" class="btn-primary" style="width: auto; padding: 8px 16px; font-size: 13px;">一鍵批量建立帳戶</button>
+              <button id="btn-run-bulk-import" type="button" class="btn-primary" style="width: auto; padding: 8px 16px; font-size: 13px;">一鍵貼上匯入帳戶</button>
             </div>
           </div>
         </div>
